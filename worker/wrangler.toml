@@ -1,0 +1,6 @@
+name = "syncore-si-bridge"
+main = "index.js"
+compatibility_date = "2026-12-20"
+
+[vars]
+# ACCESS_TOKEN is set as secret, not here
