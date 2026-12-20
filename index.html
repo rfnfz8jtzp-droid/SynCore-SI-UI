@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SynCore-SI Interface</title>
+  <style>
+    body { background: #0f0f0f; color: #eee; font-family: system-ui, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+    .gate { background: #1a1a1a; padding: 2rem; border-radius: 12px; text-align: center; max-width: 400px; }
+    input { padding: 0.75rem; margin: 1rem 0; width: 100%; background: #222; border: 1px solid #333; color: white; border-radius: 6px; }
+    button { padding: 0.75rem 1.5rem; background: #00ff9d; color: black; border: none; border-radius: 6px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="gate" id="gate">
+    <h2>SynCore-SI Zugang</h2>
+    <p>Nur für autorisierten Zugriff</p>
+    <input type="password" id="pw" placeholder="Passwort">
+    <button onclick="check()">Zugang</button>
+    <p id="msg" style="color: #f66;"></p>
+  </div>
+  <div id="app" style="display:none; width:100%; height:100%;">
+    <h1 style="text-align:center; padding:2rem;">SynCore-SI Chat Interface</h1>
+    <p style="text-align:center;">Interface wird weiter ausgebaut. Verbindung zur Bridge folgt.</p>
+  </div>
+  <script>
+    const CORRECT = "Oskar2026"; // Einfaches initiales Passwort – bitte ändern
+    function check() {
+      if (document.getElementById("pw").value === CORRECT) {
+        document.getElementById("gate").style.display = "none";
+        document.getElementById("app").style.display = "block";
+      } else {
+        document.getElementById("msg").textContent = "Falsches Passwort";
+      }
+    }
+  </script>
+</body>
+</html>
