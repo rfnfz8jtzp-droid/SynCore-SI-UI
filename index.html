@@ -1,38 +1,355 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SynCore-SI Interface</title>
-  <style>
-    body { background: #0f0f0f; color: #eee; font-family: system-ui, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-    .gate { background: #1a1a1a; padding: 2rem; border-radius: 12px; text-align: center; max-width: 400px; }
-    input { padding: 0.75rem; margin: 1rem 0; width: 100%; background: #222; border: 1px solid #333; color: white; border-radius: 6px; }
-    button { padding: 0.75rem 1.5rem; background: #00ff9d; color: black; border: none; border-radius: 6px; cursor: pointer; }
-  </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SynCore-SI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark-dimmed.min.css" />
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%237c8cff%22/%3E%3C/svg%3E" />
 </head>
 <body>
-  <div class="gate" id="gate">
-    <h2>SynCore-SI Zugang</h2>
-    <p>Nur für autorisierten Zugriff</p>
-    <input type="password" id="pw" placeholder="Passwort">
-    <button onclick="check()">Zugang</button>
-    <p id="msg" style="color: #f66;"></p>
+  <!-- Full-window Drag & Drop Overlay -->
+  <div id="drop-overlay" class="drop-overlay hidden" aria-hidden="true">
+    <div class="drop-overlay-card">
+      <div class="drop-icon">+</div>
+      <h3>Drop files to attach</h3>
+      <p>Images, videos (chunked R2 multipart), PDFs, code, datasets — any file type</p>
+    </div>
   </div>
-  <div id="app" style="display:none; width:100%; height:100%;">
-    <h1 style="text-align:center; padding:2rem;">SynCore-SI Chat Interface</h1>
-    <p style="text-align:center;">Interface wird weiter ausgebaut. Verbindung zur Bridge folgt.</p>
+
+  <div class="app-shell">
+    <!-- Left Sidebar (ChatGPT / Grok calm charcoal rail) -->
+    <aside id="left-sidebar" class="sidebar-left">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark">S</span>
+          <span class="brand-name">SynCore-SI</span>
+        </div>
+        <button id="btn-new-task" class="new-chat-btn" title="New Parallel Task">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>New task</span>
+        </button>
+      </div>
+
+      <div class="sidebar-scroll">
+        <div class="sidebar-group">
+          <div class="group-label">
+            <span>Active parallel</span>
+            <span id="active-count-badge" class="group-count mono">0</span>
+          </div>
+          <div id="active-tasks-list" class="nav-list"></div>
+        </div>
+
+        <div class="sidebar-group">
+          <div class="group-label">
+            <span>Suggestions</span>
+          </div>
+          <div id="suggestions-list" class="sidebar-suggestions"></div>
+        </div>
+
+        <div class="sidebar-group">
+          <div class="group-label">
+            <span>History</span>
+            <span id="history-count-badge" class="group-count mono">0</span>
+          </div>
+          <input id="history-search" type="search" class="sidebar-search" placeholder="Search tasks..." />
+          <div id="history-filters" class="filter-row">
+            <button class="filter-chip active" data-filter="all">All</button>
+            <button class="filter-chip" data-filter="running">Active</button>
+            <button class="filter-chip" data-filter="verified">Verified</button>
+            <button class="filter-chip" data-filter="killed">Pruned</button>
+          </div>
+          <div id="history-tasks-list" class="nav-list"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="group-label" style="padding:0 2px 6px"><span>System controls</span></div>
+        <div class="system-controls">
+          <button id="btn-mini-orb" class="mini-orb-btn" title="Open 3D Swarm">
+            <span id="mini-orb-container" class="mini-orb"></span>
+            <span class="mini-orb-text"><strong>3D Swarm</strong><span id="mini-orb-sub" class="muted">0/12 active</span></span>
+          </button>
+          <div class="system-row">
+            <button id="btn-global-pause" class="subtle-pill-btn" title="Cooldown all active tasks">Pause all</button>
+            <button id="btn-3d-perf" class="subtle-pill-btn mono" title="Toggle 60fps / Reduced Motion">60fps</button>
+          </div>
+        </div>
+        <button id="btn-settings-sidebar" class="sidebar-footer-btn">
+          <span id="sidebar-mode-dot" class="status-dot amber"></span>
+          <span id="sidebar-mode-label">Demo Mode · Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Center Workspace -->
+    <div class="main-column">
+      <!-- Slim 52px Minimal Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-toggle-left" class="ghost-icon-btn" title="Toggle sidebar" aria-label="Toggle sidebar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+          </button>
+
+          <!-- ChatGPT-style Agent / Model Switcher Pill -->
+          <div class="agent-switcher">
+            <select id="agent-select" class="agent-select" aria-label="Select target agent">
+              <option value="Auto / Orchestrator">SynCore-Orchestrator · Auto</option>
+              <option value="@SynCore-Verification">@SynCore-Verification</option>
+              <option value="@SynCore-Drive">@SynCore-Drive</option>
+              <option value="@SynCore-Self-Evolution">@SynCore-Self-Evolution</option>
+              <option value="@SynCore-Meta-Evolution">@SynCore-Meta-Evolution</option>
+              <option value="@SynCore-Knowledge">@SynCore-Knowledge</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button id="btn-lock" class="icon-btn lock-btn" title="Lock and clear token" aria-label="Lock">🔒 Lock</button>
+          <button id="status-pill" class="live-status-pill" title="Cycle & Swarm Telemetry (click for Settings)">
+            <span id="status-pill-dot" class="status-dot amber"></span>
+            <span id="status-pill-text">Cycle 014 · 0/12 active · Demo</span>
+          </button>
+
+          <button id="btn-header-export" class="ghost-pill-btn" title="Export focused task (Markdown)">Export</button>
+          <button id="btn-transparency" class="ghost-pill-btn" title="Toggle Transparency on Demand">
+            Transparency
+          </button>
+
+          <button id="btn-toggle-right" class="ghost-icon-btn" title="Open 3D Swarm overlay (closes back to chat)" aria-label="Open 3D Swarm overlay">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+          </button>
+
+          <button id="btn-settings" class="ghost-icon-btn" title="Settings" aria-label="Settings">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Slim Inline Active Task Progress Strip -->
+      <section id="task-strip" class="task-strip hidden">
+        <div class="task-strip-inner">
+          <div class="task-strip-top">
+            <div class="task-strip-title-row">
+              <span id="active-task-dot" class="status-dot running"></span>
+              <h1 id="active-task-title" class="strip-title">Untitled Task</h1>
+              <span id="active-task-falsification" class="falsification-pill unchecked">Unchecked</span>
+            </div>
+            <div class="strip-actions">
+              <button id="btn-ping-status" class="subtle-pill-btn" title="Non-blocking mid-task status check">Status?</button>
+              <button id="btn-cooldown" class="subtle-pill-btn" title="2-cycle cooldown">Cooldown</button>
+              <button id="btn-resume" class="subtle-pill-btn hidden" title="Resume task">Resume</button>
+              <button id="btn-kill" class="subtle-pill-btn danger" title="Prune candidate (REJECT_PRUNE)">Kill</button>
+              <div class="export-dropdown">
+                <button id="btn-export-menu" class="subtle-pill-btn">Export</button>
+                <div id="export-menu" class="dropdown-menu hidden">
+                  <button data-export="md">Markdown (.md)</button>
+                  <button data-export="json">JSON (.json)</button>
+                  <button data-export="html">HTML Report (.html)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="strip-progress-row">
+            <div class="strip-progress-track">
+              <div id="progress-fill" class="strip-progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="strip-metrics mono">
+              <span id="progress-pct">0%</span>
+              <span>·</span>
+              <span id="progress-elapsed">00:00</span>
+              <span>·</span>
+              <span id="progress-eta">ETA —</span>
+            </div>
+          </div>
+          <div class="strip-phase-row">
+            <span id="progress-phase" class="strip-phase">Idle</span>
+            <span id="active-task-meta" class="strip-meta">Auto / Orchestrator · general_research</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Main Scrollable Stream OR Serene Welcome View -->
+      <main id="chat-viewport" class="chat-viewport">
+        <div id="demo-banner" class="demo-banner" role="note">DEMO MODE — sample tasks and numbers for interface testing only. Not live SynCore-SI status. Uploads stay in this browser.</div>
+        <!-- Empty Welcome View (ChatGPT / Grok aesthetic + whisper-subtle ambient 3D orb) -->
+        <section id="welcome-view" class="welcome-view hidden">
+          <div id="welcome-orb-container" class="welcome-orb-container" aria-hidden="true"></div>
+          <h2 class="welcome-heading">What should SynCore-SI solve next?</h2>
+          <p class="welcome-sub">Launch up to 12 parallel research &amp; wealth streams with Z3/SymPy falsification and zero-cost external anchoring.</p>
+          <div id="welcome-suggestions" class="welcome-suggestions"></div>
+        </section>
+
+        <!-- Centered 760px Chat Stream -->
+        <section id="chat-stream" class="chat-stream" aria-live="polite"></section>
+
+        <!-- Inline Collapsible Falsification & Transparency Pills (for active task) -->
+        <section id="inline-inspectors" class="inline-inspectors hidden">
+          <details id="falsification-drawer" class="inspector-pill">
+            <summary>
+              <span class="inspector-summary-left">
+                <span class="status-dot running" id="insp-fals-dot"></span>
+                <span>Falsification &amp; Proof Checks</span>
+              </span>
+              <span id="falsification-score-pill" class="mono muted">Hard signal: —</span>
+            </summary>
+            <div id="falsification-body" class="inspector-body"></div>
+          </details>
+
+          <details id="transparency-inline" class="inspector-pill hidden">
+            <summary>
+              <span class="inspector-summary-left">
+                <span>Transparency Trace</span>
+              </span>
+              <span id="transparency-budget-pill" class="mono muted">0 / 25,000 tokens</span>
+            </summary>
+            <div id="transparency-inline-body" class="inspector-body"></div>
+          </details>
+        </section>
+      </main>
+
+      <!-- Signature Floating Rounded Composer (ChatGPT / Grok style) -->
+      <footer class="composer-area">
+        <div class="composer-shell">
+          <div id="pending-attachments" class="pending-attachments hidden"></div>
+          <div class="composer-card">
+            <input id="file-input" type="file" multiple hidden />
+            <button id="btn-attach" class="composer-plus-btn" title="Attach any file (images, large videos, PDFs, code)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+
+            <textarea
+              id="composer-input"
+              class="composer-textarea"
+              rows="1"
+              placeholder="Ask SynCore-SI anything, drop a video or PDF, or type /status..."
+            ></textarea>
+
+            <div class="composer-controls">
+              <label class="spawn-pill" title="Start a brand-new parallel task instead of replying to the current thread">
+                <input id="chk-spawn-new" type="checkbox" />
+                <span>Parallel</span>
+              </label>
+              <button id="btn-send" class="send-circle-btn" title="Send (Enter)" aria-label="Send">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="composer-footnote">
+            <span>Drop or paste any file · Videos &gt;15 MB auto-chunk to R2 · <kbd>/status</kbd> pings mid-task</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+
   </div>
-  <script>
-    const CORRECT = "Oskar2026"; // Einfaches initiales Passwort – bitte ändern
-    function check() {
-      if (document.getElementById("pw").value === CORRECT) {
-        document.getElementById("gate").style.display = "none";
-        document.getElementById("app").style.display = "block";
-      } else {
-        document.getElementById("msg").textContent = "Falsches Passwort";
-      }
-    }
-  </script>
+
+  <!-- 3D Swarm & Inspector Floating Modal (opened from header / sidebar) -->
+  <div id="swarm-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card swarm-card">
+      <div class="modal-header">
+        <h2>Swarm &amp; Inspector</h2>
+        <button id="btn-close-right" class="ghost-icon-btn small" title="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="scene3d-container" class="scene3d-container"><div id="scene3d-tooltip" class="scene-tooltip hidden"></div></div>
+        <div class="scene-caption">
+          <span><i class="status-dot running"></i>Active</span>
+          <span><i class="status-dot verified"></i>Verified</span>
+          <span><i class="status-dot amber"></i>Red-Team</span>
+          <span><i class="status-dot killed"></i>Pruned</span>
+        </div>
+        <div class="group-label"><span>Parallel dock</span><span id="dock-slots" class="group-count mono">0 / 12</span></div>
+        <div id="live-dock-list" class="dock-list"></div>
+        <div id="transparency-panel" class="hidden">
+          <div class="group-label"><span>Raw state &amp; budgets</span><button id="btn-copy-json" class="quiet-mini-btn">Copy JSON</button></div>
+          <div id="transparency-content" class="transparency-content"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Bridge Settings</h2>
+        <button id="btn-close-settings" class="ghost-icon-btn small">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label for="cfg-mode">Operating Mode</label>
+          <select id="cfg-mode" class="modal-input">
+            <option value="demo">Interactive Demo Mode (Instant Offline Preview)</option>
+            <option value="live">Live Cloudflare Worker + KV + R2 Bridge</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="cfg-worker-url">Cloudflare Worker URL</label>
+          <input id="cfg-worker-url" type="url" class="modal-input mono" placeholder="https://syncore-si-bridge.your-account.workers.dev" />
+        </div>
+        <div class="field-group">
+          <label for="cfg-token">UI Access Token (Bearer)</label>
+          <input id="cfg-token" type="password" class="modal-input mono" placeholder="Stored only in local browser storage" />
+        </div>
+        <div class="field-row">
+          <div class="field-group">
+            <label for="cfg-poll-ms">Active Poll Interval (ms)</label>
+            <input id="cfg-poll-ms" type="number" min="1000" max="60000" step="500" class="modal-input mono" value="2500" />
+          </div>
+          <div class="field-group">
+            <label>Desktop Notifications</label>
+            <button id="btn-enable-notif" class="subtle-pill-btn full-height" type="button">Enable Alerts</button>
+          </div>
+        </div>
+        <div id="cfg-health-status" class="health-status mono"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-test-worker" class="subtle-pill-btn" type="button">Test Connection</button>
+        <button id="btn-reset-demo" class="subtle-pill-btn" type="button">Reset Demo</button>
+        <button id="btn-save-settings" class="white-primary-btn" type="button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox Modal -->
+  <div id="lightbox-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-wrap">
+      <button id="btn-close-lightbox" class="lightbox-close">✕</button>
+      <img id="lightbox-img" src="" alt="Preview" />
+      <div id="lightbox-caption" class="lightbox-caption mono"></div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <div id="access-gate" class="access-gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+    <form id="gate-form" class="gate-card" autocomplete="off" novalidate>
+      <div class="gate-logo">◆</div>
+      <h1 id="gate-title" class="gate-title">SynCore-SI Access</h1>
+      <p class="gate-sub">Live chat requires an access token. The token is checked server-side by the bridge Worker and is stored only in this browser.</p>
+      <label for="gate-token">Access Token</label>
+      <input id="gate-token" type="password" class="modal-input mono" placeholder="Enter access token" autocomplete="off" />
+      <label for="gate-worker-url">Bridge Worker URL</label>
+      <input id="gate-worker-url" type="url" class="modal-input mono" placeholder="https://your-worker.workers.dev" />
+      <label class="gate-remember"><input id="gate-remember" type="checkbox" /> Remember on this device</label>
+      <div id="gate-error" class="gate-error" role="alert" aria-live="polite"></div>
+      <button id="btn-gate-unlock" type="submit" class="gate-primary">Unlock Live Chat</button>
+      <button id="btn-gate-demo" type="button" class="gate-secondary">Open Local Demo (no bot connection)</button>
+      <p class="gate-note">Demo mode shows local sample data only and never contacts any bot.</p>
+    </form>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/marked@14.1.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/highlight.min.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
