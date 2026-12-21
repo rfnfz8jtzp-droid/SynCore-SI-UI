@@ -99,7 +99,7 @@ function closeAllModals() {
 function showGate(msg) {
   closeAllModals();
   $("access-gate").classList.remove("hidden");
-  $("gate-worker-url").value = settings.workerUrl || "";
+  $("gate-worker-url").value = settings.workerUrl || "https://syncore-si-bridge.z7cdpfm487.workers.dev";
   $("gate-remember").checked = Boolean(localStorage.getItem(TOKEN_KEY));
   $("gate-error").textContent = msg || "";
   setTimeout(() => $("gate-token").focus(), 0);
@@ -368,10 +368,10 @@ function formatBytes(bytes) {
 
 function escapeHtml(str) {
   return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """)
     .replace(/'/g, "&#39;");
 }
 
@@ -1455,7 +1455,7 @@ function wireGate() {
     $("gate-worker-url").value = url;
 
     if (!token) { $("gate-error").textContent = "Access token is required for Live Chat."; $("gate-token").focus(); return; }
-    if (!/^https:\/\/[^\s/]+/.test(url)) { $("gate-error").textContent = "Enter a valid https:// Bridge Worker URL (e.g. https://syncore-si-bridge.your-subdomain.workers.dev)."; $("gate-worker-url").focus(); return; }
+    if (!/^https:\/\/[^\s/]+/.test(url)) { $("gate-error").textContent = "Enter a valid https:// Bridge Worker URL (e.g. https://syncore-si-bridge.z7cdpfm487.workers.dev)."; $("gate-worker-url").focus(); return; }
 
     const unlockBtn = $("btn-gate-unlock");
     unlockBtn.disabled = true;
