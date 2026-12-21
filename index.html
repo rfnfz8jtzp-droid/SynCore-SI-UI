@@ -18,7 +18,7 @@
     <div class="drop-overlay-card">
       <div class="drop-icon">+</div>
       <h3>Drop files to attach</h3>
-      <p>Images, videos (chunked R2 multipart), PDFs, code, datasets — any file type</p>
+      <p>Images, videos, PDFs, code, datasets — up to 20 MB on free KV storage</p>
     </div>
   </div>
 
@@ -86,6 +86,7 @@
         </button>
       </div>
     </aside>
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
 
     <!-- Main Center Workspace -->
     <div class="main-column">
@@ -110,7 +111,7 @@
         </div>
 
         <div class="topbar-right">
-          <button id="btn-lock" class="icon-btn lock-btn" title="Lock and clear token" aria-label="Lock">🔒 Lock</button>
+          <button id="btn-lock" class="ghost-pill-btn lock-btn" title="Lock and clear token" aria-label="Lock">🔒 Lock</button>
           <button id="status-pill" class="live-status-pill" title="Cycle & Swarm Telemetry (click for Settings)">
             <span id="status-pill-dot" class="status-dot amber"></span>
             <span id="status-pill-text">Cycle 014 · 0/12 active · Demo</span>
@@ -220,7 +221,7 @@
           <div id="pending-attachments" class="pending-attachments hidden"></div>
           <div class="composer-card">
             <input id="file-input" type="file" multiple hidden />
-            <button id="btn-attach" class="composer-plus-btn" title="Attach any file (images, large videos, PDFs, code)">
+            <button id="btn-attach" class="composer-plus-btn" title="Attach file (images, videos, PDFs, code — up to 20 MB free KV storage)">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             </button>
 
@@ -242,7 +243,7 @@
             </div>
           </div>
           <div class="composer-footnote">
-            <span>Drop or paste any file · Videos &gt;15 MB auto-chunk to R2 · <kbd>/status</kbd> pings mid-task</span>
+            <span>Drop or paste any file (up to 20 MB free KV) · <kbd>/status</kbd> pings mid-task · <kbd>Shift+Enter</kbd> newline</span>
           </div>
         </div>
       </footer>
@@ -288,7 +289,7 @@
           <label for="cfg-mode">Operating Mode</label>
           <select id="cfg-mode" class="modal-input">
             <option value="demo">Interactive Demo Mode (Instant Offline Preview)</option>
-            <option value="live">Live Cloudflare Worker + KV + R2 Bridge</option>
+            <option value="live">Live Cloudflare Worker + Free KV Bridge ($0)</option>
           </select>
         </div>
         <div class="field-group">
@@ -297,7 +298,10 @@
         </div>
         <div class="field-group">
           <label for="cfg-token">UI Access Token (Bearer)</label>
-          <input id="cfg-token" type="password" class="modal-input mono" placeholder="Stored only in local browser storage" />
+          <div class="password-field">
+            <input id="cfg-token" type="password" class="modal-input mono" placeholder="Stored only in this browser" />
+            <button type="button" class="pw-toggle-btn" data-toggle-pw="cfg-token" aria-label="Show or hide token" title="Show/hide token">Show</button>
+          </div>
         </div>
         <div class="field-row">
           <div class="field-group">
@@ -336,7 +340,10 @@
       <h1 id="gate-title" class="gate-title">SynCore-SI Access</h1>
       <p class="gate-sub">Live chat requires an access token. The token is checked server-side by the bridge Worker and is stored only in this browser.</p>
       <label for="gate-token">Access Token</label>
-      <input id="gate-token" type="password" class="modal-input mono" placeholder="Enter access token" autocomplete="off" />
+      <div class="password-field">
+        <input id="gate-token" type="password" class="modal-input mono" placeholder="Enter access token" autocomplete="off" />
+        <button type="button" class="pw-toggle-btn" data-toggle-pw="gate-token" aria-label="Show or hide token" title="Show/hide token">Show</button>
+      </div>
       <label for="gate-worker-url">Bridge Worker URL</label>
       <input id="gate-worker-url" type="url" class="modal-input mono" placeholder="https://your-worker.workers.dev" />
       <label class="gate-remember"><input id="gate-remember" type="checkbox" /> Remember on this device</label>

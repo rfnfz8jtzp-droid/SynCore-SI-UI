@@ -1,7 +1,10 @@
 import { SwarmScene3D, classifyTaskVisual } from "./scene3d.js";
 
-const MULTIPART_THRESHOLD_BYTES = 15 * 1024 * 1024;
-const MULTIPART_CHUNK_BYTES = 10 * 1024 * 1024;
+// 100% Free Tier KV Upload Limits (Workers Free + KV Free — ZERO R2)
+const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MiB per file
+const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024; // >4 MiB uses 4 MiB chunks
+const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
+
 const SETTINGS_KEY = "syncore_ui_settings_v1";
 const TOKEN_KEY = "syncore-ui-access-token";
 const UNLOCK_KEY = "syncore-ui-unlocked";
@@ -24,15 +27,24 @@ let demoSimTimer = null;
 let scene3d = null;
 let welcomeOrb = null;
 let miniOrb = null;
+let forceScrollNextRender = true;
+
+function normalizeWorkerUrl(raw) {
+  let u = String(raw || "").trim();
+  if (!u) return "";
+  u = u.replace(/\/+$/, "");
+  u = u.replace(/\/api(?:\/.*)?$/i, "");
+  return u.replace(/\/+$/, "");
+}
 
 function loadSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
     return {
       mode: saved.mode === "live" ? "live" : "demo",
-      workerUrl: (saved.workerUrl || "").replace(/\/$/, ""),
+      workerUrl: normalizeWorkerUrl(saved.workerUrl || ""),
       token: sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || "",
-      pollMs: Number(saved.pollMs) || 2500
+      pollMs: Math.max(1000, Number(saved.pollMs) || 2500)
     };
   } catch {
     return { mode: "demo", workerUrl: "", token: "", pollMs: 2500 };
@@ -43,25 +55,75 @@ function saveSettings() {
   const { token, ...rest } = settings;
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(rest));
 }
+
 function storeToken(token, remember) {
   sessionStorage.setItem(TOKEN_KEY, token);
-  if (remember) localStorage.setItem(TOKEN_KEY, token); else localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.setItem(UNLOCK_KEY, "live");
+  if (remember) {
+    localStorage.setItem(TOKEN_KEY, token);
+    localStorage.setItem(UNLOCK_KEY, "live");
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(UNLOCK_KEY);
+  }
 }
-function clearToken() { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(UNLOCK_KEY); }
+
+function clearToken() {
+  sessionStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(UNLOCK_KEY);
+  localStorage.removeItem(UNLOCK_KEY);
+}
+
 function isUnlocked() {
-  const u = sessionStorage.getItem(UNLOCK_KEY);
-  return u === "demo" || (u === "live" && !!settings.token && !!settings.workerUrl);
+  const u = sessionStorage.getItem(UNLOCK_KEY) || localStorage.getItem(UNLOCK_KEY);
+  if (u === "demo") return true;
+  if (u === "live" && !!settings.token && !!settings.workerUrl) return true;
+  return false;
 }
+
+function isGateVisible() {
+  const gate = $("access-gate");
+  return !!gate && !gate.classList.contains("hidden");
+}
+
+function closeAllModals() {
+  ["swarm-modal", "settings-modal", "lightbox-modal"].forEach((id) => {
+    const el = $(id);
+    if (el) el.classList.add("hidden");
+  });
+  const expMenu = $("export-menu");
+  if (expMenu) expMenu.classList.add("hidden");
+}
+
 function showGate(msg) {
+  closeAllModals();
   $("access-gate").classList.remove("hidden");
   $("gate-worker-url").value = settings.workerUrl || "";
+  $("gate-remember").checked = Boolean(localStorage.getItem(TOKEN_KEY));
   $("gate-error").textContent = msg || "";
   setTimeout(() => $("gate-token").focus(), 0);
 }
-function hideGate() { $("access-gate").classList.add("hidden"); }
+
+function hideGate() {
+  $("access-gate").classList.add("hidden");
+}
+
 function lockSession(msg) {
-  clearToken(); settings.token = ""; settings.mode = "demo"; saveSettings();
-  clearTimeout(pollTimer); clearInterval(demoSimTimer);
+  clearToken();
+  settings.token = "";
+  settings.mode = "demo";
+  lastEtag = null;
+  saveSettings();
+  clearTimeout(pollTimer);
+  clearInterval(demoSimTimer);
+  pendingAttachments.forEach((a) => {
+    if (a.xhr) { try { a.xhr.abort(); } catch {} }
+    if (a.previewUrl && a.previewUrl.startsWith("blob:")) { try { URL.revokeObjectURL(a.previewUrl); } catch {} }
+  });
+  pendingAttachments = [];
+  renderPendingAttachments();
+  $("gate-token").value = "";
   showGate(msg);
 }
 
@@ -78,24 +140,28 @@ function openDb() {
   });
 }
 
-async function idbSaveState(snapshot) {
+function idbKeyForMode(mode) {
+  return mode === "live" ? "latest_live" : "latest_demo";
+}
+
+async function idbSaveState(snapshot, mode = settings.mode) {
   try {
     const db = await openDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, "readwrite");
-      tx.objectStore(IDB_STORE).put(snapshot, "latest");
+      tx.objectStore(IDB_STORE).put(snapshot, idbKeyForMode(mode));
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
     });
   } catch {}
 }
 
-async function idbLoadState() {
+async function idbLoadState(mode = settings.mode) {
   try {
     const db = await openDb();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, "readonly");
-      const req = tx.objectStore(IDB_STORE).get("latest");
+      const req = tx.objectStore(IDB_STORE).get(idbKeyForMode(mode));
       req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => reject(req.error);
     });
@@ -107,255 +173,172 @@ async function idbLoadState() {
 function createDemoState() {
   const now = Date.now();
   const iso = (offsetSec) => new Date(now + offsetSec * 1000).toISOString();
+  const fence = String.fromCharCode(96, 96, 96);
+  const tick = String.fromCharCode(96);
 
   const tasks = [
     {
-      id: "tsk_014_h27",
-      title: "Sample demo task 1",
-      prompt: "Sample placeholder text (demo only).",
+      id: "demo_task_1",
+      title: "Sample Parallel Task 1 — Symbolic Verification",
+      prompt: "Sample placeholder prompt (local demo only — no live bot connection).",
       target_agent: "@SynCore-Verification",
-      domain: "condensed_matter_quantum",
+      domain: "demo_formal",
       priority: "high",
       status: "RUNNING",
-      phase: "L2 Neuro-Symbolic Z3 Check",
+      phase: "Sample Phase · Local Simulation",
       progress_pct: 64,
       started_at: iso(-390),
       updated_at: iso(-8),
-      eta_seconds: 215,
-      budget: { tokens_used: 13800, tokens_cap: 25000, seconds_cap: 1200 },
+      eta_seconds: 195,
+      budget: { tokens_used: 9240, tokens_cap: 25000, seconds_cap: 1200 },
       attachments: [],
       falsification: {
         status: "RUNNING_L1_L3",
         hard_signal_score: 0.84,
         red_team_isolated: true,
         checks: [
-          { tool: "sympy", label: "Spin-Hall conductivity scaling bound", exit_code: 0, summary: "Sample placeholder text (demo only)." },
-          { tool: "z3", label: "Thermal decoherence counterexample search", exit_code: 0, summary: "Sample placeholder text (demo only)." }
+          { tool: "sympy", label: "Sample symbolic check", exit_code: 0, summary: "Demo placeholder result" },
+          { tool: "z3", label: "Sample solver check", exit_code: 0, summary: "Demo placeholder result" }
         ],
         anchors: [
-          { source: "arXiv", id: "2405.11821", url: "https://arxiv.org/abs/2405.11821" },
-          { source: "OpenAlex", id: "W4398120441", url: "https://openalex.org/W4398120441" }
+          { source: "Demo", id: "REF-001", url: "https://example.org" }
         ],
-        red_team_note: "Sample placeholder text (demo only)."
+        red_team_note: "Sample placeholder note (local demo only)."
       },
       checkpoints: [
-        { at: iso(-390), phase: "Dispatched", pct: 5, note: "Sample placeholder text (demo only)." },
-        { at: iso(-240), phase: "External Anchor", pct: 28, note: "Sample placeholder text (demo only)." },
-        { at: iso(-95), phase: "L2 Neuro-Symbolic Z3 Check", pct: 64, note: "Sample placeholder text (demo only)." }
+        { at: iso(-390), phase: "Dispatched", pct: 5, note: "Demo task initialized locally." },
+        { at: iso(-210), phase: "Baseline Check", pct: 32, note: "Demo simulation checkpoint." },
+        { at: iso(-95), phase: "Verification Pass", pct: 64, note: "Demo simulation checkpoint." }
       ]
     },
     {
-      id: "tsk_014_h28",
-      title: "Sample demo task 2",
-      prompt: "Sample placeholder text (demo only).",
+      id: "demo_task_2",
+      title: "Sample Parallel Task 2 — Systems Benchmark",
+      prompt: "Sample placeholder prompt (local demo only).",
       target_agent: "Auto / Orchestrator",
-      domain: "cyber_crypto_distributed",
+      domain: "demo_systems",
       priority: "high",
       status: "RED_TEAM",
-      phase: "Blind Red-Team Adversarial Audit",
-      progress_pct: 86,
+      phase: "Sample Phase · Adversarial Check",
+      progress_pct: 84,
       started_at: iso(-540),
-      updated_at: iso(-5),
+      updated_at: iso(-4),
       eta_seconds: 85,
-      budget: { tokens_used: 18400, tokens_cap: 25000, seconds_cap: 1200 },
+      budget: { tokens_used: 14800, tokens_cap: 25000, seconds_cap: 1200 },
       attachments: [],
       falsification: {
         status: "RED_TEAM_ISOLATED",
         hard_signal_score: 0.89,
         red_team_isolated: true,
         checks: [
-          { tool: "python", label: "LWE ring packing benchmark (n=2048)", exit_code: 0, summary: "Sample placeholder text (demo only)." },
-          { tool: "z3", label: "Soundness error <= 2^-128 check", exit_code: 0, summary: "Sample placeholder text (demo only)." }
+          { tool: "python", label: "Sample benchmark run", exit_code: 0, summary: "Demo placeholder result" }
         ],
         anchors: [
-          { source: "arXiv", id: "2402.09114", url: "https://arxiv.org/abs/2402.09114" }
+          { source: "Demo", id: "REF-002", url: "https://example.org" }
         ],
-        red_team_note: "Sample placeholder text (demo only)."
+        red_team_note: "Sample placeholder note (local demo only)."
       },
       checkpoints: [
-        { at: iso(-540), phase: "Dispatched", pct: 4, note: "Sample placeholder text (demo only)." },
-        { at: iso(-210), phase: "Benchmark", pct: 58, note: "Sample placeholder text (demo only)." },
-        { at: iso(-40), phase: "Blind Red-Team Adversarial Audit", pct: 86, note: "Sample placeholder text (demo only)." }
+        { at: iso(-540), phase: "Dispatched", pct: 4, note: "Demo task initialized locally." },
+        { at: iso(-120), phase: "Adversarial Audit", pct: 84, note: "Demo simulation checkpoint." }
       ]
     },
     {
-      id: "tsk_014_s27",
-      title: "Sample demo task 3",
-      prompt: "Sample placeholder text (demo only).",
-      target_agent: "@SynCore-Drive",
-      domain: "vertical_b2b_automation",
-      priority: "high",
-      status: "RUNNING",
-      phase: "Monte Carlo Unit Economics (10k runs)",
-      progress_pct: 51,
-      started_at: iso(-260),
-      updated_at: iso(-12),
-      eta_seconds: 240,
-      budget: { tokens_used: 9900, tokens_cap: 25000, seconds_cap: 1200 },
-      attachments: [],
-      falsification: {
-        status: "RUNNING_L1_L3",
-        hard_signal_score: 0.78,
-        red_team_isolated: true,
-        checks: [
-          { tool: "python", label: "10,000-path ARR & churn sensitivity", exit_code: 0, summary: "Sample placeholder text (demo only)." }
-        ],
-        anchors: [
-          { source: "FRED", id: "EU-B2B-SVC", url: "https://fred.stlouisfed.org/" }
-        ],
-        red_team_note: "Sample placeholder text (demo only)."
-      },
-      checkpoints: [
-        { at: iso(-260), phase: "Dispatched", pct: 6, note: "Sample placeholder text (demo only)." },
-        { at: iso(-120), phase: "Monte Carlo Unit Economics", pct: 51, note: "Sample placeholder text (demo only)." }
-      ]
-    },
-    {
-      id: "tsk_013_h25",
-      title: "Sample demo task 4",
-      prompt: "Sample placeholder text (demo only).",
-      target_agent: "@SynCore-Verification",
-      domain: "energy_climate_systems",
+      id: "demo_task_3",
+      title: "Sample Completed Task — Verified Demo",
+      prompt: "Sample placeholder prompt (local demo only).",
+      target_agent: "@SynCore-Knowledge",
+      domain: "demo_empirical",
       priority: "normal",
-      status: "CANDIDATE_FOR_VERIFICATION",
-      phase: "Completed — Registered in Ledger",
+      status: "VERIFIED_ADVANCE",
+      phase: "Sample Complete (Demo)",
       progress_pct: 100,
-      started_at: iso(-2900),
-      updated_at: iso(-1800),
+      started_at: iso(-1400),
+      updated_at: iso(-420),
       eta_seconds: 0,
-      budget: { tokens_used: 16200, tokens_cap: 25000, seconds_cap: 1200 },
+      budget: { tokens_used: 11200, tokens_cap: 25000, seconds_cap: 1200 },
       attachments: [],
       falsification: {
-        status: "CANDIDATE_FOR_VERIFICATION",
+        status: "VERIFIED_ADVANCE",
         hard_signal_score: 0.92,
         red_team_isolated: true,
         checks: [
-          { tool: "scipy", label: "Atmospheric window 8-13 um radiative flux", exit_code: 0, summary: "Sample placeholder text (demo only)." }
+          { tool: "pytest", label: "Sample unit suite", exit_code: 0, summary: "Demo placeholder result" }
         ],
-        anchors: [
-          { source: "arXiv", id: "2311.04402", url: "https://arxiv.org/abs/2311.04402" }
-        ],
-        red_team_note: "Sample placeholder text (demo only)."
+        anchors: [],
+        red_team_note: "Sample verified demo task."
       },
       checkpoints: [
-        { at: iso(-2900), phase: "Dispatched", pct: 5, note: "Sample placeholder text (demo only)." },
-        { at: iso(-1800), phase: "Verified Advance", pct: 100, note: "Sample placeholder text (demo only)." }
+        { at: iso(-1400), phase: "Dispatched", pct: 10, note: "Demo task initialized locally." },
+        { at: iso(-420), phase: "Completed", pct: 100, note: "Demo task finished." }
       ]
     },
     {
-      id: "tsk_011_s22",
-      title: "Sample demo task 5",
-      prompt: "Sample placeholder text (demo only).",
-      target_agent: "@SynCore-Drive",
-      domain: "micro_saas_arbitrage",
-      priority: "low",
+      id: "demo_task_4",
+      title: "Sample Pruned Task — Falsified Demo",
+      prompt: "Sample placeholder prompt (local demo only).",
+      target_agent: "@SynCore-Verification",
+      domain: "demo_pruned",
+      priority: "normal",
       status: "REJECT_PRUNE",
-      phase: "Pruned — Hard Kill Quota Enforced",
-      progress_pct: 32,
-      started_at: iso(-7200),
-      updated_at: iso(-5400),
+      phase: "Pruned (Demo)",
+      progress_pct: 38,
+      started_at: iso(-1900),
+      updated_at: iso(-1500),
       eta_seconds: 0,
-      budget: { tokens_used: 21400, tokens_cap: 25000, seconds_cap: 1200 },
+      budget: { tokens_used: 4300, tokens_cap: 25000, seconds_cap: 1200 },
       attachments: [],
       falsification: {
         status: "FALSIFIED",
         hard_signal_score: 0.18,
         red_team_isolated: true,
         checks: [
-          { tool: "python", label: "Margin survival under fee hike", exit_code: 1, summary: "Sample placeholder text (demo only)." }
+          { tool: "z3", label: "Counterexample search", exit_code: 1, summary: "Demo counterexample found" }
         ],
         anchors: [],
-        red_team_note: "Sample placeholder text (demo only)."
+        red_team_note: "Sample pruned task demonstrating kill-quota status."
       },
       checkpoints: [
-        { at: iso(-7200), phase: "Dispatched", pct: 10, note: "Sample placeholder text (demo only)." },
-        { at: iso(-5400), phase: "Pruned", pct: 32, note: "Sample placeholder text (demo only)." }
+        { at: iso(-1900), phase: "Dispatched", pct: 5, note: "Demo task initialized locally." },
+        { at: iso(-1500), phase: "Pruned", pct: 38, note: "Demo task pruned." }
       ]
     }
   ];
 
   const messages = {
-    tsk_014_h27: [
-      { id: "m_h27_1", role: "user", kind: "message", content: tasks[0].prompt, attachments: [], created_at: iso(-390) },
-      {
-        id: "m_h27_2",
-        role: "assistant",
-        agent: "@SynCore-Verification",
-        kind: "reply",
-        content: [
-          "### L2 Neuro-Symbolic Verification Underway",
-          "",
-          "Anchored the spin-Hall conductivity inequality against **arXiv:2405.11821** and ran an SMT refutation check in `/workspace/syncore-env` (`z3 5.5.0`):",
-          "",
-          "$$\\sigma_{SH}(T) \\ge \\frac{e}{2\\pi\\hbar} \\left(1 - \\alpha \\frac{k_B T}{\\Delta_{SO}}\\right)$$",
-          "",
-          "```python",
-          "from z3 import Real, Solver, unsat",
-          "T, alpha, delta = Real('T'), Real('alpha'), Real('delta')",
-          "s = Solver()",
-          "s.add(T <= 310, T >= 280, alpha <= 0.12, delta >= 0.085)",
-          "s.add(1 - alpha * (8.617e-5 * T) / delta < 0.95)",
-          "assert s.check() == unsat  # EXIT 0: UNSAT (0.44s)",
-          "```",
-          "",
-          "Next step: isolated blind Red-Team stress test for disorder scattering `alpha > 0.12`."
-        ].join("\n"),
-        attachments: [],
-        created_at: iso(-90)
-      }
+    demo_task_1: [
+      { id: "dm_1", role: "user", kind: "message", content: "Run a local demo task to preview the interface, markdown rendering, and file attachment controls.", attachments: [], created_at: iso(-390) },
+      { id: "dm_2", role: "assistant", agent: "@SynCore-Verification", kind: "reply", content: "Welcome to **Local Demo Mode** (offline sample data — zero network requests).\n\n- Try sending a message or typing " + tick + "/status" + tick + "\n- Drop or attach a file (up to 20 MB in Live Free KV mode)\n- Click **3D Swarm** to inspect the interactive orbital overlay\n\n" + fence + "python\n# Sample code block\ndef demo_check(x):\n    return x * x >= 0\n" + fence, attachments: [], created_at: iso(-360) }
     ],
-    tsk_014_h28: [
-      { id: "m_h28_1", role: "user", kind: "message", content: tasks[1].prompt, attachments: [], created_at: iso(-540) },
-      { id: "m_h28_2", role: "assistant", agent: "SynCore-Orchestrator", kind: "reply", content: "Sample placeholder text (demo only).", attachments: [], created_at: iso(-40) }
+    demo_task_2: [
+      { id: "dm_3", role: "user", kind: "message", content: "Preview parallel task switching.", attachments: [], created_at: iso(-540) },
+      { id: "dm_4", role: "assistant", agent: "Auto / Orchestrator", kind: "reply", content: "This is a second parallel demo stream. Use **Status?**, **Cooldown**, or **Kill** in the top task strip to test live controls.", attachments: [], created_at: iso(-510) }
     ],
-    tsk_014_s27: [
-      { id: "m_s27_1", role: "user", kind: "message", content: tasks[2].prompt, attachments: [], created_at: iso(-260) },
-      { id: "m_s27_2", role: "assistant", agent: "@SynCore-Drive", kind: "reply", content: "Sample placeholder text (demo only).", attachments: [], created_at: iso(-115) }
+    demo_task_3: [
+      { id: "dm_5", role: "user", kind: "message", content: "Sample completed task.", attachments: [], created_at: iso(-1400) },
+      { id: "dm_6", role: "assistant", agent: "@SynCore-Knowledge", kind: "reply", content: "Sample completed demo transcript.", attachments: [], created_at: iso(-420) }
     ],
-    tsk_013_h25: [
-      { id: "m_h25_1", role: "user", kind: "message", content: tasks[3].prompt, attachments: [], created_at: iso(-2900) },
-      { id: "m_h25_2", role: "assistant", agent: "@SynCore-Verification", kind: "reply", content: "Sample placeholder text (demo only).", attachments: [], created_at: iso(-1800) }
-    ],
-    tsk_011_s22: [
-      { id: "m_s22_1", role: "user", kind: "message", content: tasks[4].prompt, attachments: [], created_at: iso(-7200) },
-      { id: "m_s22_2", role: "system", kind: "control", content: "Sample placeholder text (demo only).", created_at: iso(-5400) }
+    demo_task_4: [
+      { id: "dm_7", role: "user", kind: "message", content: "Sample pruned task.", attachments: [], created_at: iso(-1900) },
+      { id: "dm_8", role: "system", kind: "control", content: "Task pruned (REJECT_PRUNE) in local demo.", created_at: iso(-1500) }
     ]
   };
 
   const suggestions = [
-    {
-      id: "sug_1",
-      title: "Sample demo task 6",
-      domain: "ai_systems_formal",
-      agent: "@SynCore-Verification",
-      prompt: "Sample placeholder text (demo only)."
-    },
-    {
-      id: "sug_2",
-      title: "Sample demo task 7",
-      domain: "materials_catalysis",
-      agent: "@SynCore-Knowledge",
-      prompt: "Sample placeholder text (demo only)."
-    },
-    {
-      id: "sug_3",
-      title: "Sample demo task 8",
-      domain: "micro_pe_acquisitions",
-      agent: "@SynCore-Drive",
-      prompt: "Sample placeholder text (demo only)."
-    }
+    { id: "demo_sug_1", title: "Launch Demo Verification Stream", domain: "demo_formal", agent: "@SynCore-Verification", prompt: "Start a local demo verification stream." },
+    { id: "demo_sug_2", title: "Test Parallel Systems Task", domain: "demo_systems", agent: "Auto / Orchestrator", prompt: "Start a local demo parallel task." }
   ];
 
   return {
     telemetry: {
-      cycle: 14,
-      genome_version: "v3.3.0",
-      guidelines_version: "v2.4",
-      active_subagents: 3,
+      cycle: 0,
+      genome_version: "demo",
+      guidelines_version: "demo",
+      active_subagents: 2,
       max_subagents: 12,
-      survival_rate: 0.75,
+      survival_rate: 0.5,
       kill_quota_floor: 0.25,
-      mode: "MAX_HEALTHY_SPEED"
+      mode: "DEMO"
     },
     tasks,
     messages,
@@ -384,7 +367,43 @@ function formatBytes(bytes) {
 }
 
 function escapeHtml(str) {
-  return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function sanitizeHtml(dirtyHtml) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = dirtyHtml;
+  const blockedTags = new Set(["SCRIPT", "IFRAME", "OBJECT", "EMBED", "FORM", "STYLE", "LINK", "META", "BASE"]);
+  const walk = (node) => {
+    const children = Array.from(node.childNodes);
+    for (const child of children) {
+      if (child.nodeType === Node.ELEMENT_NODE) {
+        if (blockedTags.has(child.tagName)) {
+          child.remove();
+          continue;
+        }
+        for (const attr of Array.from(child.attributes)) {
+          const name = attr.name.toLowerCase();
+          const val = attr.value.trim().toLowerCase();
+          if (name.startsWith("on") || ((name === "href" || name === "src") && (val.startsWith("javascript:") || val.startsWith("data:text/html")))) {
+            child.removeAttribute(attr.name);
+          }
+        }
+        if (child.tagName === "A") {
+          child.setAttribute("target", "_blank");
+          child.setAttribute("rel", "noopener noreferrer");
+        }
+        walk(child);
+      }
+    }
+  };
+  walk(tpl.content);
+  return tpl.innerHTML;
 }
 
 function falsificationMeta(status) {
@@ -403,7 +422,7 @@ function toast(msg) {
   el.className = "toast";
   el.textContent = msg;
   $("toast-container").appendChild(el);
-  setTimeout(() => el.remove(), 3200);
+  setTimeout(() => el.remove(), 3600);
 }
 
 function notifyDesktop(title, body) {
@@ -433,10 +452,19 @@ async function apiFetch(path, options = {}) {
   const headers = { Authorization: "Bearer " + settings.token, ...(options.headers || {}) };
   const res = await fetch(settings.workerUrl + path, { ...options, headers });
   if (res.status === 304) return { notModified: true };
-  if (res.status === 401) { lockSession("Invalid access token"); throw new Error("Invalid access token"); }
+  if (res.status === 401) {
+    lockSession("Invalid or expired access token");
+    throw new Error("Invalid access token");
+  }
   if (!res.ok) {
-    const errText = await res.text().catch(() => res.statusText);
-    throw new Error("HTTP " + res.status + ": " + errText);
+    let errMsg = res.statusText;
+    try {
+      const data = await res.json();
+      errMsg = data.error || errMsg;
+    } catch {
+      errMsg = await res.text().catch(() => errMsg);
+    }
+    throw new Error("HTTP " + res.status + ": " + errMsg);
   }
   return res.json();
 }
@@ -448,33 +476,50 @@ async function pollLiveState() {
     const res = await fetch(settings.workerUrl + "/api/state", {
       headers: { Authorization: "Bearer " + settings.token, ...headers }
     });
+    if (res.status === 401) {
+      lockSession("Invalid or expired access token");
+      return;
+    }
     if (res.status === 304) return;
     if (!res.ok) throw new Error("HTTP " + res.status);
     lastEtag = res.headers.get("ETag");
     state = await res.json();
     if (!isWelcomeView && !selectedTaskId && state.tasks.length > 0) selectedTaskId = state.tasks[0].id;
-    idbSaveState(state);
+    idbSaveState(state, "live");
     renderAll();
   } catch (err) {
     console.warn("Poll failed:", err);
   } finally {
-    const hasActive = (state?.tasks || []).some((t) => t.status === "RUNNING" || t.status === "RED_TEAM");
-    const delay = hasActive ? settings.pollMs : Math.max(settings.pollMs * 4, 12000);
     clearTimeout(pollTimer);
-    pollTimer = setTimeout(pollLiveState, delay);
+    if (settings.mode === "live" && isUnlocked()) {
+      const hasActive = (state?.tasks || []).some((t) => t.status === "RUNNING" || t.status === "RED_TEAM");
+      const delay = hasActive ? settings.pollMs : Math.max(settings.pollMs * 4, 12000);
+      pollTimer = setTimeout(pollLiveState, delay);
+    }
   }
 }
 
 async function handleFilesSelected(fileList) {
+  if (isGateVisible()) return;
   const files = Array.from(fileList || []);
   for (const file of files) {
+    if (file.size > MAX_KV_UPLOAD_BYTES) {
+      toast('"' + file.name + '" (' + formatBytes(file.size) + ') exceeds the 20 MB free-tier KV limit. Compress or split it to upload for $0.');
+      continue;
+    }
+
+    const previewUrl = (file.type && file.type.startsWith("image/")) ? URL.createObjectURL(file) : "";
     const item = {
       tempId: "att_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
       filename: file.name,
       contentType: file.type || "application/octet-stream",
       size: file.size,
       progress: 0,
+      elapsed: 0,
       uploading: true,
+      aborted: false,
+      xhr: null,
+      previewUrl,
       url: "",
       key: "",
       textSnippet: null
@@ -487,130 +532,232 @@ async function handleFilesSelected(fileList) {
     }
 
     if (settings.mode === "demo") {
-      // Demo: local-only simulated upload (nothing leaves the browser) so progress UI is visible.
-      item.url = URL.createObjectURL(file);
+      item.url = previewUrl || URL.createObjectURL(file);
       item.key = "demo/" + item.filename;
       const t0 = Date.now();
-      for (let p = 10; p <= 100; p += 15) {
-        await new Promise((r) => setTimeout(r, 120));
-        item.progress = Math.min(100, p); item.elapsed = (Date.now() - t0) / 1000; renderPendingAttachments();
+      for (let p = 15; p <= 100; p += 20) {
+        if (item.aborted) break;
+        await new Promise((r) => setTimeout(r, 90));
+        if (item.aborted) break;
+        item.progress = Math.min(100, p);
+        item.elapsed = (Date.now() - t0) / 1000;
+        renderPendingAttachments();
       }
-      item.progress = 100;
-      item.uploading = false;
-      renderPendingAttachments();
+      if (!item.aborted) {
+        item.progress = 100;
+        item.uploading = false;
+        renderPendingAttachments();
+      }
       continue;
     }
 
     try {
-      if (file.size > MULTIPART_THRESHOLD_BYTES) await uploadMultipartR2(file, item);
-      else await uploadSingleR2(file, item);
-      item.uploading = false;
-      item.progress = 100;
-      renderPendingAttachments();
+      const t0 = Date.now();
+      if (file.size > KV_CHUNK_THRESHOLD_BYTES) {
+        await uploadChunkedKV(file, item, t0);
+      } else {
+        await uploadSingleKV(file, item, t0);
+      }
+      if (!item.aborted) {
+        item.uploading = false;
+        item.progress = 100;
+        item.elapsed = (Date.now() - t0) / 1000;
+        renderPendingAttachments();
+      }
     } catch (err) {
+      if (item.aborted) continue;
       toast("Upload failed (" + file.name + "): " + err.message);
+      if (item.previewUrl && item.previewUrl.startsWith("blob:")) {
+        try { URL.revokeObjectURL(item.previewUrl); } catch {}
+      }
       pendingAttachments = pendingAttachments.filter((a) => a.tempId !== item.tempId);
       renderPendingAttachments();
     }
   }
 }
 
-function uploadSingleR2(file, item) {
+function uploadSingleKV(file, item, t0) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    item.xhr = xhr;
     xhr.open("PUT", settings.workerUrl + "/api/uploads/single");
     xhr.setRequestHeader("Authorization", "Bearer " + settings.token);
     xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
     xhr.setRequestHeader("X-File-Type", file.type || "application/octet-stream");
     if (selectedTaskId) xhr.setRequestHeader("X-Task-Id", selectedTaskId);
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) { item.progress = Math.round((e.loaded / e.total) * 100); renderPendingAttachments(); }
+      if (item.aborted) return;
+      if (e.lengthComputable) {
+        item.progress = Math.min(99, Math.round((e.loaded / e.total) * 100));
+        item.elapsed = (Date.now() - t0) / 1000;
+        renderPendingAttachments();
+      }
     };
     xhr.onload = () => {
+      item.xhr = null;
+      if (xhr.status === 401) {
+        lockSession("Invalid access token");
+        return reject(new Error("Unauthorized"));
+      }
       if (xhr.status >= 200 && xhr.status < 300) {
         const res = JSON.parse(xhr.responseText);
-        item.key = res.key; item.url = res.url; resolve(res);
-      } else reject(new Error("HTTP " + xhr.status));
+        item.key = res.id || res.key;
+        item.url = res.url;
+        resolve(res);
+      } else {
+        let msg = "HTTP " + xhr.status;
+        try { msg = JSON.parse(xhr.responseText).error || msg; } catch {}
+        reject(new Error(msg));
+      }
     };
-    xhr.onerror = () => reject(new Error("Network error"));
+    xhr.onerror = () => { item.xhr = null; reject(new Error("Network error reaching Worker")); };
+    xhr.onabort = () => { item.xhr = null; reject(new Error("Upload cancelled")); };
     xhr.send(file);
   });
 }
 
-async function uploadMultipartR2(file, item) {
-  const createRes = await apiFetch("/api/uploads/multipart/create", {
+function uploadKvChunkWithProgress(url, chunkBlob, item, baseLoaded, totalSize, t0) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    item.xhr = xhr;
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Authorization", "Bearer " + settings.token);
+    xhr.upload.onprogress = (e) => {
+      if (item.aborted) return;
+      if (e.lengthComputable) {
+        item.progress = Math.min(98, Math.round(((baseLoaded + e.loaded) / totalSize) * 100));
+        item.elapsed = (Date.now() - t0) / 1000;
+        renderPendingAttachments();
+      }
+    };
+    xhr.onload = () => {
+      item.xhr = null;
+      if (xhr.status === 401) {
+        lockSession("Invalid access token");
+        return reject(new Error("Unauthorized"));
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(JSON.parse(xhr.responseText));
+      } else {
+        let msg = "HTTP " + xhr.status;
+        try { msg = JSON.parse(xhr.responseText).error || msg; } catch {}
+        reject(new Error(msg));
+      }
+    };
+    xhr.onerror = () => { item.xhr = null; reject(new Error("Network error uploading chunk")); };
+    xhr.onabort = () => { item.xhr = null; reject(new Error("Upload cancelled")); };
+    xhr.send(chunkBlob);
+  });
+}
+
+async function uploadChunkedKV(file, item, t0) {
+  const createRes = await apiFetch("/api/uploads/chunked/create", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      filename: file.name, contentType: file.type || "application/octet-stream",
-      size: file.size, taskId: selectedTaskId || ""
+      filename: file.name,
+      contentType: file.type || "application/octet-stream",
+      size: file.size,
+      taskId: selectedTaskId || ""
     })
   });
-  const totalParts = Math.ceil(file.size / MULTIPART_CHUNK_BYTES);
+  const chunkSize = createRes.chunkSize || KV_CHUNK_SIZE_BYTES;
+  const totalParts = Math.ceil(file.size / chunkSize);
   const parts = [];
   for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
-    const start = (partNumber - 1) * MULTIPART_CHUNK_BYTES;
-    const end = Math.min(start + MULTIPART_CHUNK_BYTES, file.size);
-    const qs = new URLSearchParams({ key: createRes.key, uploadId: createRes.uploadId, partNumber: String(partNumber) });
-    const partRes = await apiFetch("/api/uploads/multipart/part?" + qs.toString(), { method: "PUT", body: file.slice(start, end) });
-    parts.push({ partNumber: partRes.partNumber, etag: partRes.etag });
-    item.progress = Math.round((partNumber / totalParts) * 98);
-    renderPendingAttachments();
+    if (item.aborted) throw new Error("Upload cancelled");
+    const start = (partNumber - 1) * chunkSize;
+    const end = Math.min(start + chunkSize, file.size);
+    const qs = new URLSearchParams({ id: createRes.id, partNumber: String(partNumber) });
+    const partRes = await uploadKvChunkWithProgress(
+      settings.workerUrl + "/api/uploads/chunked/part?" + qs.toString(),
+      file.slice(start, end),
+      item,
+      start,
+      file.size,
+      t0
+    );
+    parts.push({ partNumber: partRes.partNumber, size: partRes.size, etag: partRes.etag });
   }
-  const done = await apiFetch("/api/uploads/multipart/complete", {
+  const done = await apiFetch("/api/uploads/chunked/complete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      key: createRes.key, uploadId: createRes.uploadId, parts,
-      filename: file.name, contentType: file.type || "application/octet-stream", size: file.size
+      id: createRes.id,
+      filename: file.name,
+      contentType: file.type || "application/octet-stream",
+      parts
     })
   });
-  item.key = done.key; item.url = done.url;
+  item.key = done.id || done.key;
+  item.url = done.url;
 }
 
 async function spawnNewTask({ title, prompt, target_agent, domain, attachments = [] }) {
   isWelcomeView = false;
+  forceScrollNextRender = true;
   if (settings.mode === "live") {
     const res = await apiFetch("/api/tasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, prompt, target_agent, domain, attachments })
     });
-    selectedTaskId = res.task.id; lastEtag = null; await pollLiveState();
+    selectedTaskId = res.task.id;
+    lastEtag = null;
+    await pollLiveState();
     toast("Dispatched to SynCore-Orchestrator");
     return;
   }
   const nowIso = new Date().toISOString();
-  const id = "tsk_014_" + Math.random().toString(36).slice(2, 6);
+  const id = "demo_" + Math.random().toString(36).slice(2, 7);
   const agent = target_agent || $("agent-select").value;
   const task = {
-    id, title: title || prompt.slice(0, 60) || "Uploaded Media Analysis", prompt,
-    target_agent: agent, domain: domain || "parallel_exploration", priority: "high",
-    status: "RUNNING", phase: "Dispatched — Spawning Subagent", progress_pct: 4,
-    started_at: nowIso, updated_at: nowIso, eta_seconds: 310,
-    budget: { tokens_used: 420, tokens_cap: 25000, seconds_cap: 1200 },
+    id,
+    title: title || prompt.slice(0, 60) || "Uploaded Media Analysis",
+    prompt,
+    target_agent: agent,
+    domain: domain || "demo_parallel",
+    priority: "high",
+    status: "RUNNING",
+    phase: "Demo Dispatched — Local Simulation",
+    progress_pct: 6,
+    started_at: nowIso,
+    updated_at: nowIso,
+    eta_seconds: 240,
+    budget: { tokens_used: 380, tokens_cap: 25000, seconds_cap: 1200 },
     attachments,
     falsification: {
-      status: "RUNNING_L1_L3", hard_signal_score: null, red_team_isolated: true,
-      checks: [], anchors: [], red_team_note: "Queued for zero-cost Z3/SymPy/Python falsification check."
+      status: "RUNNING_L1_L3",
+      hard_signal_score: null,
+      red_team_isolated: true,
+      checks: [],
+      anchors: [],
+      red_team_note: "Local demo simulation (no bot connection)."
     },
-    checkpoints: [{ at: nowIso, phase: "Dispatched", pct: 4, note: "Assigned to " + agent }]
+    checkpoints: [{ at: nowIso, phase: "Dispatched", pct: 6, note: "Assigned to " + agent }]
   };
   state.tasks.unshift(task);
   state.messages[id] = [
     { id: "m_" + Date.now(), role: "user", kind: "message", content: prompt || "[Uploaded attachments]", attachments, created_at: nowIso },
-    { id: "m_" + (Date.now() + 1), role: "assistant", agent, kind: "reply", content: "Spawned parallel stream **" + id + "** under `MAX_HEALTHY_SPEED`. Running first-pass check in `/workspace/syncore-env` and querying zero-cost external anchors.", attachments: [], created_at: nowIso }
+    { id: "m_" + (Date.now() + 1), role: "assistant", agent, kind: "reply", content: "Spawned local demo task **" + id + "** with " + attachments.length + " attachment(s). Connect your free Cloudflare KV Worker in Settings to run live.", attachments: [], created_at: nowIso }
   ];
-  selectedTaskId = id; recalcTelemetry(); idbSaveState(state); renderAll();
+  selectedTaskId = id;
+  recalcTelemetry();
+  idbSaveState(state, "demo");
+  renderAll();
 }
 
 async function sendTaskMessage(taskId, content, kind = "message", attachments = []) {
+  forceScrollNextRender = true;
   if (settings.mode === "live") {
     await apiFetch("/api/tasks/" + encodeURIComponent(taskId) + "/message", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content, kind, attachments })
     });
-    lastEtag = null; await pollLiveState(); return;
+    lastEtag = null;
+    await pollLiveState();
+    return;
   }
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return;
@@ -619,22 +766,32 @@ async function sendTaskMessage(taskId, content, kind = "message", attachments = 
   state.messages[taskId].push({ id: "m_" + Date.now(), role: "user", kind, content: content || "[Uploaded attachments]", attachments, created_at: nowIso });
   if (attachments.length > 0) task.attachments = [...(task.attachments || []), ...attachments];
   const replyText = kind === "status_query"
-    ? "**Mid-Task Status (" + task.id + ")**\n- **Phase:** " + task.phase + "\n- **Progress:** " + task.progress_pct + "% (ETA ~" + formatDuration(task.eta_seconds) + ")\n- **Budget:** " + task.budget.tokens_used.toLocaleString() + " / " + task.budget.tokens_cap.toLocaleString() + " tokens\n- **Falsification:** " + task.falsification.status + " (Hard signal: " + (task.falsification.hard_signal_score ?? "pending") + ")\n- Parallel subagents remain uninterrupted."
-    : "Received directive on **" + task.id + "**. Incorporating input and " + attachments.length + " attachment(s) into the active " + task.phase + " pass.";
+    ? "**Mid-Task Status (" + task.id + ")**\n- **Phase:** " + task.phase + "\n- **Progress:** " + task.progress_pct + "% (ETA ~" + formatDuration(task.eta_seconds) + ")\n- **Budget:** " + (task.budget?.tokens_used || 0).toLocaleString() + " / " + (task.budget?.tokens_cap || 25000).toLocaleString() + " tokens\n- **Falsification:** " + (task.falsification?.status || "UNCHECKED") + "\n- Demo simulation running locally."
+    : "Received demo message on **" + task.id + "** with " + attachments.length + " attachment(s). (Local demo reply — no bot contacted.)";
+  task.checkpoints = task.checkpoints || [];
   task.checkpoints.push({ at: nowIso, phase: task.phase, pct: task.progress_pct, note: kind === "status_query" ? "Mid-task status ping answered" : "Operator follow-up received" });
   setTimeout(() => {
+    if (!state || !state.messages[taskId]) return;
+    forceScrollNextRender = true;
     state.messages[taskId].push({ id: "m_" + (Date.now() + 2), role: "assistant", agent: task.target_agent, kind: kind === "status_query" ? "status_reply" : "reply", content: replyText, attachments: [], created_at: new Date().toISOString() });
-    idbSaveState(state); renderAll();
-  }, 320);
-  idbSaveState(state); renderAll();
+    idbSaveState(state, "demo");
+    renderAll();
+  }, 260);
+  idbSaveState(state, "demo");
+  renderAll();
 }
 
 async function controlTask(taskId, action) {
   if (settings.mode === "live") {
     await apiFetch("/api/tasks/" + encodeURIComponent(taskId) + "/control", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action })
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action })
     });
-    lastEtag = null; await pollLiveState(); toast("Sent '" + action + "' to Orchestrator"); return;
+    lastEtag = null;
+    await pollLiveState();
+    toast("Sent '" + action + "' to Orchestrator");
+    return;
   }
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return;
@@ -642,19 +799,23 @@ async function controlTask(taskId, action) {
   let note = "";
   if (action === "kill") {
     task.status = "REJECT_PRUNE"; task.phase = "Pruned by Operator (Kill Switch)"; task.eta_seconds = 0;
-    task.falsification.status = "FALSIFIED"; task.falsification.red_team_note = "Terminated via Operator Kill Switch.";
-    note = "Task pruned (REJECT_PRUNE). Slot freed for fast-surviving paths.";
+    task.falsification = { ...(task.falsification || {}), status: "FALSIFIED", red_team_note: "Terminated via Operator Kill Switch." };
+    note = "Task pruned (REJECT_PRUNE). Slot freed.";
   } else if (action === "cooldown") {
     task.status = "COOLDOWN"; task.phase = "2-Cycle Cooldown"; task.eta_seconds = null;
     note = "Task placed on 2-cycle cooldown.";
   } else if (action === "resume") {
-    task.status = "RUNNING"; task.phase = "Resumed — Running L2 Check"; task.eta_seconds = 180;
+    task.status = "RUNNING"; task.phase = "Resumed — Running Check"; task.eta_seconds = 180;
     note = "Task resumed by operator.";
   }
+  task.checkpoints = task.checkpoints || [];
   task.checkpoints.push({ at: nowIso, phase: task.phase, pct: task.progress_pct, note });
   state.messages[taskId] = state.messages[taskId] || [];
   state.messages[taskId].push({ id: "m_" + Date.now(), role: "system", kind: "control", content: note, created_at: nowIso });
-  recalcTelemetry(); idbSaveState(state); renderAll(); toast(note);
+  recalcTelemetry();
+  idbSaveState(state, "demo");
+  renderAll();
+  toast(note);
 }
 
 function recalcTelemetry() {
@@ -700,7 +861,10 @@ function exportActiveTask(format) {
 }
 
 function renderMarkdownToHtml(md) {
-  if (window.marked) return window.marked.parse(String(md || ""), { breaks: true });
+  if (window.marked) {
+    const raw = window.marked.parse(String(md || ""), { breaks: true });
+    return sanitizeHtml(raw);
+  }
   return "<p>" + escapeHtml(md).replace(/\n/g, "<br/>") + "</p>";
 }
 
@@ -712,16 +876,19 @@ function renderAll() {
 
 function renderTelemetry() {
   const t = state.telemetry || {};
-  const cycleStr = String(t.cycle ?? 14).padStart(3, "0");
+  const cycleStr = String(t.cycle ?? 0).padStart(3, "0");
   const modeStr = settings.mode === "live" ? "Live" : "Demo";
   const dotCls = settings.mode === "live" ? "verified" : "amber";
   if (settings.mode !== "live") {
     $("status-pill-text").textContent = "DEMO · sample data · " + (t.active_subagents ?? 0) + "/" + (t.max_subagents ?? 12) + " sample tasks";
-  } else $("status-pill-text").textContent = "Cycle " + cycleStr + " · " + (t.active_subagents ?? 0) + "/" + (t.max_subagents ?? 12) + " active · " + modeStr;
+  } else {
+    $("status-pill-text").textContent = "Cycle " + cycleStr + " · " + (t.active_subagents ?? 0) + "/" + (t.max_subagents ?? 12) + " active · " + modeStr;
+  }
   $("status-pill-dot").className = "status-dot " + dotCls;
   $("sidebar-mode-dot").className = "status-dot " + dotCls;
-  $("sidebar-mode-label").textContent = settings.mode === "live" ? "Live Mode · " + (t.genome_version || "v3.3.0") + " · Settings" : "Demo Mode (sample data) · Settings";
-  const db = document.getElementById("demo-banner"); if (db) db.classList.toggle("hidden", settings.mode === "live");
+  $("sidebar-mode-label").textContent = settings.mode === "live" ? "Live KV Free · " + (t.genome_version || "v4.7") + " · Settings" : "Demo Mode (sample data) · Settings";
+  const db = document.getElementById("demo-banner");
+  if (db) db.classList.toggle("hidden", settings.mode === "live");
   $("mini-orb-sub").textContent = (t.active_subagents ?? 0) + "/" + (t.max_subagents ?? 12) + " active";
   $("dock-slots").textContent = (t.active_subagents ?? 0) + " / " + (t.max_subagents ?? 12);
 }
@@ -827,11 +994,13 @@ function renderAttachmentsHtml(attachments) {
     } else if (att.textSnippet) {
       preview = '<pre class="att-code-preview mono">' + escapeHtml(att.textSnippet) + '</pre>';
     }
-    return '<div class="att-card">' + preview + '<div class="att-footer"><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(att.filename) + ' (' + formatBytes(att.size) + ')</span><a href="' + escapeHtml(src) + '" target="_blank" rel="noopener">Open</a></div></div>';
+    return '<div class="att-card">' + preview + '<div class="att-footer"><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(att.filename) + ' (' + formatBytes(att.size) + ')</span><a href="' + escapeHtml(src) + '" target="_blank" rel="noopener noreferrer">Open</a></div></div>';
   }).join("") + '</div>';
 }
 
 function renderChatStream(task) {
+  const viewport = $("chat-viewport");
+  const nearBottom = (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight) < 120;
   const container = $("chat-stream");
   const msgs = state.messages[task.id] || [];
   container.innerHTML = msgs.map((m) => {
@@ -851,15 +1020,29 @@ function renderChatStream(task) {
   }
 
   container.querySelectorAll("pre").forEach((pre) => {
-    if (window.hljs) { const code = pre.querySelector("code"); if (code) window.hljs.highlightElement(code); }
+    if (window.hljs) {
+      const code = pre.querySelector("code");
+      if (code) { try { window.hljs.highlightElement(code); } catch {} }
+    }
     const wrap = document.createElement("div"); wrap.className = "code-block-wrap";
     pre.parentNode.insertBefore(wrap, pre); wrap.appendChild(pre);
-    const btn = document.createElement("button"); btn.className = "code-copy-btn"; btn.textContent = "Copy";
-    btn.onclick = async () => { await navigator.clipboard.writeText(pre.innerText); btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy"; }, 1400); };
+    const btn = document.createElement("button"); btn.className = "code-copy-btn"; btn.type = "button"; btn.textContent = "Copy";
+    btn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(pre.innerText);
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+      } catch {
+        toast("Clipboard unavailable in this browser context");
+      }
+    };
     wrap.appendChild(btn);
   });
 
-  $("chat-viewport").scrollTop = $("chat-viewport").scrollHeight;
+  if (forceScrollNextRender || nearBottom) {
+    viewport.scrollTop = viewport.scrollHeight;
+    forceScrollNextRender = false;
+  }
 }
 
 function renderInlineInspectors(task, fm) {
@@ -870,7 +1053,7 @@ function renderInlineInspectors(task, fm) {
   const anchors = task.falsification?.anchors || [];
   $("falsification-body").innerHTML =
     (checks.length ? checks.map((c) => '<div class="check-row"><span><strong class="mono">[' + escapeHtml(c.tool) + ']</strong> ' + escapeHtml(c.label) + '</span><span class="mono" style="color:' + (c.exit_code === 0 ? "var(--dot-verified)" : "var(--dot-killed)") + '">exit ' + c.exit_code + ' · ' + escapeHtml(c.summary) + '</span></div>').join("") : '<div class="muted">No executable checks recorded yet.</div>') +
-    '<div class="anchor-chips">' + (anchors.length ? anchors.map((a) => '<a class="anchor-chip mono" href="' + escapeHtml(a.url) + '" target="_blank" rel="noopener">' + escapeHtml(a.source) + ': ' + escapeHtml(a.id) + ' ↗</a>').join("") : '<span class="muted">No external anchors yet</span>') + '</div>' +
+    '<div class="anchor-chips">' + (anchors.length ? anchors.map((a) => '<a class="anchor-chip mono" href="' + escapeHtml(a.url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(a.source) + ': ' + escapeHtml(a.id) + ' ↗</a>').join("") : '<span class="muted">No external anchors yet</span>') + '</div>' +
     '<div class="muted"><strong>Blind Red-Team:</strong> ' + escapeHtml(task.falsification?.red_team_note || "Awaiting verification.") + '</div>';
 
   const inlineTr = $("transparency-inline");
@@ -888,7 +1071,7 @@ function renderLiveDock() {
   $("live-dock-list").innerHTML = active.length
     ? active.map((t) => {
         const vis = classifyTaskVisual(t);
-        return '<div class="dock-card-item" data-task-id="' + escapeHtml(t.id) + '"><div class="dock-top"><span class="status-dot ' + vis.cls + '"></span><span class="dock-title" style="flex:1">' + escapeHtml(t.title) + '</span><span class="mono muted" style="font-size:11px">' + (t.progress_pct ?? 0) + '%</span></div><div class="nav-mini-bar"><span style="width:' + (t.progress_pct ?? 0) + '%"></span></div><div class="dock-bottom"><span>' + escapeHtml(t.phase || t.status) + '</span><div class="dock-actions"><button data-dock-action="ping" data-task-id="' + escapeHtml(t.id) + '">?</button><button data-dock-action="cooldown" data-task-id="' + escapeHtml(t.id) + '">⏸</button><button data-dock-action="kill" data-task-id="' + escapeHtml(t.id) + '">✕</button></div></div></div>';
+        return '<div class="dock-card-item" data-task-id="' + escapeHtml(t.id) + '"><div class="dock-top"><span class="status-dot ' + vis.cls + '"></span><span class="dock-title" style="flex:1">' + escapeHtml(t.title) + '</span><span class="mono muted" style="font-size:11px">' + (t.progress_pct ?? 0) + '%</span></div><div class="nav-mini-bar"><span style="width:' + (t.progress_pct ?? 0) + '%"></span></div><div class="dock-bottom"><span>' + escapeHtml(t.phase || t.status) + '</span><div class="dock-actions"><button data-dock-action="ping" data-task-id="' + escapeHtml(t.id) + '" title="Status ping">?</button><button data-dock-action="cooldown" data-task-id="' + escapeHtml(t.id) + '" title="Cooldown">⏸</button><button data-dock-action="kill" data-task-id="' + escapeHtml(t.id) + '" title="Prune">✕</button></div></div></div>';
       }).join("")
     : '<div class="muted" style="font-size:12px">All 12 subagent slots idle.</div>';
 }
@@ -915,7 +1098,28 @@ function renderPendingAttachments() {
   const el = $("pending-attachments");
   if (pendingAttachments.length === 0) { el.classList.add("hidden"); el.innerHTML = ""; return; }
   el.classList.remove("hidden");
-  el.innerHTML = pendingAttachments.map((a) => '<div class="pending-chip mono"><span>' + escapeHtml(a.filename) + ' (' + formatBytes(a.size) + ') ' + (a.uploading ? a.progress + "%" : "✓") + '</span><button data-remove-att="' + escapeHtml(a.tempId) + '" title="Remove">✕</button></div>').join("");
+  el.innerHTML = pendingAttachments.map((a) => {
+    const iconOrThumb = a.previewUrl
+      ? '<img class="pending-thumb" src="' + escapeHtml(a.previewUrl) + '" alt="" />'
+      : '<span class="pending-icon">' + (a.contentType.startsWith("video/") ? "▶" : a.contentType === "application/pdf" ? "📄" : "📎") + '</span>';
+    const statusText = a.uploading
+      ? "Uploading " + a.progress + "% (" + (a.elapsed || 0).toFixed(1) + "s)"
+      : (settings.mode === "live" ? "✓ Ready (KV Free)" : "✓ Ready (Local Demo)");
+    const progressBar = a.uploading
+      ? '<div class="att-progress-track"><div class="att-progress-fill" style="width:' + a.progress + '%"></div></div>'
+      : "";
+    return (
+      '<div class="pending-chip mono">' +
+        iconOrThumb +
+        '<div class="pending-info">' +
+          '<div class="pending-name-row"><span class="pending-name" title="' + escapeHtml(a.filename) + '">' + escapeHtml(a.filename) + '</span><span class="pending-size-badge">' + formatBytes(a.size) + '</span></div>' +
+          progressBar +
+          '<span class="pending-status">' + statusText + '</span>' +
+        '</div>' +
+        '<button type="button" data-remove-att="' + escapeHtml(a.tempId) + '" title="Remove" aria-label="Remove attachment">✕</button>' +
+      '</div>'
+    );
+  }).join("");
 }
 
 function startDemoSimulation() {
@@ -930,11 +1134,10 @@ function startDemoSimulation() {
           if (t.eta_seconds != null && t.eta_seconds > 0) t.eta_seconds = Math.max(0, t.eta_seconds - 2);
           if (t.budget) t.budget.tokens_used = Math.min(t.budget.tokens_cap, (t.budget.tokens_used || 0) + 45);
           if (t.progress_pct >= 82 && t.status === "RUNNING") {
-            t.status = "RED_TEAM"; t.phase = "Blind Red-Team Adversarial Audit"; t.falsification.status = "RED_TEAM_ISOLATED";
+            t.status = "RED_TEAM"; t.phase = "Sample Phase · Adversarial Check"; t.falsification.status = "RED_TEAM_ISOLATED";
           }
           if (t.progress_pct >= 100) {
-            // Demo never self-declares a breakthrough: completion = candidate awaiting clean-room CI verification.
-            t.status = "CANDIDATE_FOR_VERIFICATION"; t.phase = "Demo complete — Candidate for verification (no CI)"; t.eta_seconds = 0;
+            t.status = "CANDIDATE_FOR_VERIFICATION"; t.phase = "Demo complete — Candidate for verification"; t.eta_seconds = 0;
             t.falsification.status = "CANDIDATE_FOR_VERIFICATION";
           }
           changed = true;
@@ -957,18 +1160,57 @@ function openSettingsModal() {
   $("settings-modal").classList.remove("hidden");
 }
 
+function syncMobileSidebarBackdrop() {
+  const isMobile = window.innerWidth <= 780;
+  const collapsed = $("left-sidebar").classList.contains("collapsed");
+  $("sidebar-backdrop").classList.toggle("hidden", !isMobile || collapsed);
+}
+
+function closeMobileSidebarIfNeeded() {
+  if (window.innerWidth <= 780) {
+    $("left-sidebar").classList.add("collapsed");
+    syncMobileSidebarBackdrop();
+  }
+}
+
 function wireEvents() {
   setInterval(updateLiveProgressOnly, 1000);
-  $("btn-toggle-left").onclick = () => $("left-sidebar").classList.toggle("collapsed");
+
+  if (window.innerWidth <= 780) {
+    $("left-sidebar").classList.add("collapsed");
+  }
+  syncMobileSidebarBackdrop();
+  window.addEventListener("resize", syncMobileSidebarBackdrop);
+
+  $("btn-toggle-left").onclick = () => {
+    $("left-sidebar").classList.toggle("collapsed");
+    syncMobileSidebarBackdrop();
+  };
+  $("sidebar-backdrop").onclick = () => {
+    $("left-sidebar").classList.add("collapsed");
+    syncMobileSidebarBackdrop();
+  };
+
   const openSwarm = () => {
     $("swarm-modal").classList.remove("hidden");
     renderLiveDock(); renderTransparency();
-    if (scene3d) setTimeout(() => { scene3d.resize(); scene3d.update(state.tasks, selectedTaskId); }, 60);
+    if (scene3d) {
+      requestAnimationFrame(() => {
+        scene3d.resize();
+        scene3d.update(state.tasks, selectedTaskId);
+      });
+    }
   };
   $("btn-toggle-right").onclick = openSwarm;
-  $("btn-mini-orb").onclick = openSwarm;
+  $("btn-mini-orb").onclick = () => { closeMobileSidebarIfNeeded(); openSwarm(); };
   $("btn-close-right").onclick = () => $("swarm-modal").classList.add("hidden");
   $("swarm-modal").onclick = (e) => { if (e.target === $("swarm-modal")) $("swarm-modal").classList.add("hidden"); };
+  $("settings-modal").onclick = (e) => { if (e.target === $("settings-modal")) $("settings-modal").classList.add("hidden"); };
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeAllModals();
+  });
+
   $("btn-header-export").onclick = () => { if (getSelectedTask()) exportActiveTask("md"); else toast("Select a task to export"); };
   $("btn-global-pause").onclick = async () => {
     const active = state.tasks.filter((t) => t.status === "RUNNING" || t.status === "RED_TEAM");
@@ -981,7 +1223,12 @@ function wireEvents() {
     $("btn-transparency").classList.toggle("active", transparencyOpen);
     renderMainWorkspace(); renderTransparency();
   };
-  $("btn-copy-json").onclick = async () => { const t = getSelectedTask(); if (t) { await navigator.clipboard.writeText(JSON.stringify(t, null, 2)); toast("Copied task JSON"); } };
+  $("btn-copy-json").onclick = async () => {
+    const t = getSelectedTask();
+    if (!t) return;
+    try { await navigator.clipboard.writeText(JSON.stringify(t, null, 2)); toast("Copied task JSON"); }
+    catch { toast("Clipboard unavailable"); }
+  };
   $("btn-3d-perf").onclick = () => {
     const btn = $("btn-3d-perf");
     const reduced = btn.textContent === "60fps";
@@ -990,9 +1237,25 @@ function wireEvents() {
     if (welcomeOrb) welcomeOrb.setReducedMotion(reduced);
     if (miniOrb) miniOrb.setReducedMotion(reduced);
   };
-  $("btn-new-task").onclick = () => { isWelcomeView = true; $("chk-spawn-new").checked = true; renderAll(); $("composer-input").focus(); };
+  $("btn-new-task").onclick = () => {
+    isWelcomeView = true;
+    $("chk-spawn-new").checked = true;
+    closeMobileSidebarIfNeeded();
+    renderAll();
+    $("composer-input").focus();
+  };
 
   document.addEventListener("click", (e) => {
+    const pwToggle = e.target.closest("[data-toggle-pw]");
+    if (pwToggle) {
+      const target = $(pwToggle.dataset.togglePw);
+      if (target) {
+        const show = target.type === "password";
+        target.type = show ? "text" : "password";
+        pwToggle.textContent = show ? "Hide" : "Show";
+      }
+      return;
+    }
     const dockBtn = e.target.closest("[data-dock-action]");
     if (dockBtn) {
       e.stopPropagation();
@@ -1001,15 +1264,36 @@ function wireEvents() {
       return;
     }
     const taskEl = e.target.closest("[data-task-id]");
-    if (taskEl) { isWelcomeView = false; selectedTaskId = taskEl.dataset.taskId; $("chk-spawn-new").checked = false; renderAll(); return; }
+    if (taskEl) {
+      isWelcomeView = false;
+      selectedTaskId = taskEl.dataset.taskId;
+      forceScrollNextRender = true;
+      $("chk-spawn-new").checked = false;
+      closeMobileSidebarIfNeeded();
+      renderAll();
+      return;
+    }
     const sugEl = e.target.closest("[data-suggestion]");
     if (sugEl) {
       const sug = (state.suggestions || []).find((s) => s.id === sugEl.dataset.suggestion);
-      if (sug) spawnNewTask({ title: sug.title, prompt: sug.prompt, target_agent: sug.agent, domain: sug.domain });
+      if (sug) {
+        closeMobileSidebarIfNeeded();
+        spawnNewTask({ title: sug.title, prompt: sug.prompt, target_agent: sug.agent, domain: sug.domain });
+      }
       return;
     }
     const rmAtt = e.target.closest("[data-remove-att]");
-    if (rmAtt) { pendingAttachments = pendingAttachments.filter((a) => a.tempId !== rmAtt.dataset.removeAtt); renderPendingAttachments(); return; }
+    if (rmAtt) {
+      const removed = pendingAttachments.find((a) => a.tempId === rmAtt.dataset.removeAtt);
+      if (removed) {
+        removed.aborted = true;
+        if (removed.xhr) { try { removed.xhr.abort(); } catch {} }
+        if (removed.previewUrl && removed.previewUrl.startsWith("blob:")) { try { URL.revokeObjectURL(removed.previewUrl); } catch {} }
+      }
+      pendingAttachments = pendingAttachments.filter((a) => a.tempId !== rmAtt.dataset.removeAtt);
+      renderPendingAttachments();
+      return;
+    }
     const lbImg = e.target.closest("[data-lightbox-src]");
     if (lbImg) { $("lightbox-img").src = lbImg.dataset.lightboxSrc; $("lightbox-caption").textContent = lbImg.dataset.lightboxCap || ""; $("lightbox-modal").classList.remove("hidden"); return; }
     const expBtn = e.target.closest("[data-export]");
@@ -1033,61 +1317,133 @@ function wireEvents() {
 
   const input = $("composer-input");
   const submitComposer = async () => {
+    if (isGateVisible()) return;
     const text = input.value.trim();
-    if (pendingAttachments.some((a) => a.uploading)) return toast("Uploading attachment...");
+    if (pendingAttachments.some((a) => a.uploading)) return toast("Please wait for attachment upload to finish...");
     if (!text && pendingAttachments.length === 0) return;
+
+    const savedText = input.value;
+    const savedPending = [...pendingAttachments];
     const atts = pendingAttachments.map(({ filename, contentType, size, url, key, textSnippet }) => ({ filename, contentType, size, url, key, textSnippet }));
-    pendingAttachments = []; renderPendingAttachments(); input.value = ""; input.style.height = "auto";
-    if (text.startsWith("/status") && getSelectedTask()) { await sendTaskMessage(selectedTaskId, text, "status_query", atts); return; }
-    if (isWelcomeView || $("chk-spawn-new").checked || !getSelectedTask()) {
-      $("chk-spawn-new").checked = false;
-      await spawnNewTask({ title: text.slice(0, 60) || (atts[0]?.filename || "New Parallel Task"), prompt: text, target_agent: $("agent-select").value, attachments: atts });
-    } else {
-      await sendTaskMessage(selectedTaskId, text, "message", atts);
+    pendingAttachments = [];
+    renderPendingAttachments();
+    input.value = "";
+    input.style.height = "auto";
+
+    try {
+      if (text.startsWith("/status") && getSelectedTask()) {
+        await sendTaskMessage(selectedTaskId, text, "status_query", atts);
+        return;
+      }
+      if (isWelcomeView || $("chk-spawn-new").checked || !getSelectedTask()) {
+        $("chk-spawn-new").checked = false;
+        await spawnNewTask({ title: text.slice(0, 60) || (atts[0]?.filename || "New Parallel Task"), prompt: text, target_agent: $("agent-select").value, attachments: atts });
+      } else {
+        await sendTaskMessage(selectedTaskId, text, "message", atts);
+      }
+    } catch (err) {
+      input.value = savedText;
+      pendingAttachments = savedPending;
+      renderPendingAttachments();
+      toast("Send failed: " + err.message);
     }
   };
   $("btn-send").onclick = submitComposer;
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitComposer(); } });
   input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; });
 
-  $("btn-attach").onclick = () => $("file-input").click();
+  $("btn-attach").onclick = () => { if (!isGateVisible()) $("file-input").click(); };
   $("file-input").onchange = (e) => { handleFilesSelected(e.target.files); e.target.value = ""; };
-  window.addEventListener("paste", (e) => { if (e.clipboardData?.files?.length) handleFilesSelected(e.clipboardData.files); });
+  window.addEventListener("paste", (e) => {
+    if (isGateVisible()) return;
+    if (e.clipboardData?.files?.length) handleFilesSelected(e.clipboardData.files);
+  });
 
   let dragCounter = 0;
-  window.addEventListener("dragenter", (e) => { e.preventDefault(); dragCounter++; $("drop-overlay").classList.remove("hidden"); });
-  window.addEventListener("dragleave", () => { dragCounter = Math.max(0, dragCounter - 1); if (dragCounter === 0) $("drop-overlay").classList.add("hidden"); });
-  window.addEventListener("dragover", (e) => e.preventDefault());
-  window.addEventListener("drop", (e) => { e.preventDefault(); dragCounter = 0; $("drop-overlay").classList.add("hidden"); if (e.dataTransfer?.files?.length) handleFilesSelected(e.dataTransfer.files); });
+  window.addEventListener("dragenter", (e) => {
+    if (isGateVisible()) return;
+    e.preventDefault();
+    dragCounter++;
+    $("drop-overlay").classList.remove("hidden");
+  });
+  window.addEventListener("dragleave", () => {
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0) $("drop-overlay").classList.add("hidden");
+  });
+  window.addEventListener("dragover", (e) => { if (!isGateVisible()) e.preventDefault(); });
+  window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dragCounter = 0;
+    $("drop-overlay").classList.add("hidden");
+    if (!isGateVisible() && e.dataTransfer?.files?.length) handleFilesSelected(e.dataTransfer.files);
+  });
 
   $("btn-close-lightbox").onclick = () => $("lightbox-modal").classList.add("hidden");
   $("lightbox-modal").onclick = (e) => { if (e.target === $("lightbox-modal")) $("lightbox-modal").classList.add("hidden"); };
 
   $("btn-settings").onclick = openSettingsModal;
-  $("btn-settings-sidebar").onclick = openSettingsModal;
+  $("btn-settings-sidebar").onclick = () => { closeMobileSidebarIfNeeded(); openSettingsModal(); };
   $("status-pill").onclick = openSettingsModal;
   $("btn-close-settings").onclick = () => $("settings-modal").classList.add("hidden");
   $("btn-enable-notif").onclick = async () => { if (!("Notification" in window)) return toast("Notifications not supported"); toast("Notifications: " + await Notification.requestPermission()); };
   $("btn-test-worker").onclick = async () => {
-    const url = $("cfg-worker-url").value.trim().replace(/\/$/, "");
-    if (!url) return ($("cfg-health-status").textContent = "Enter a Worker URL first.");
+    const url = normalizeWorkerUrl($("cfg-worker-url").value);
+    if (!url) return ($("cfg-health-status").textContent = "Enter a Bridge Worker URL first.");
+    $("cfg-worker-url").value = url;
     $("cfg-health-status").textContent = "Checking /api/health...";
     try {
-      const res = await fetch(url + "/api/health"); const data = await res.json();
-      $("cfg-health-status").textContent = "OK (" + data.service + " v" + data.version + ") · KV:" + data.bindings?.kv + " R2:" + data.bindings?.r2 + " Webhook:" + data.bindings?.webhook;
-    } catch (err) { $("cfg-health-status").textContent = "Failed: " + err.message; }
+      const res = await fetch(url + "/api/health");
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      const kvOk = data.kv ?? data.bindings?.kv ?? false;
+      const storage = data.storage || "kv-free";
+      $("cfg-health-status").textContent = "OK (" + (data.service || "bridge") + " v" + (data.version || "2.0") + ") · Storage: " + storage + " · KV: " + kvOk;
+    } catch (err) {
+      $("cfg-health-status").textContent = "Cannot reach Worker: " + err.message + " (check URL & ALLOWED_ORIGIN)";
+    }
   };
-  $("btn-reset-demo").onclick = async () => { state = createDemoState(); isWelcomeView = false; selectedTaskId = state.tasks[0].id; await idbSaveState(state); renderAll(); toast("Demo state reset"); };
+  $("btn-reset-demo").onclick = async () => {
+    state = createDemoState();
+    isWelcomeView = false;
+    selectedTaskId = state.tasks[0].id;
+    forceScrollNextRender = true;
+    await idbSaveState(state, "demo");
+    renderAll();
+    toast("Demo state reset");
+  };
   $("btn-save-settings").onclick = async () => {
-    settings.mode = $("cfg-mode").value === "live" ? "live" : "demo";
-    settings.workerUrl = $("cfg-worker-url").value.trim().replace(/\/$/, "");
-    settings.token = $("cfg-token").value.trim();
-    if (settings.mode === "live" && (!settings.token || !settings.workerUrl)) { $("cfg-health-status").textContent = "Live mode needs an access token and Worker URL."; return; }
-    if (settings.token) storeToken(settings.token, !!localStorage.getItem(TOKEN_KEY)); sessionStorage.setItem(UNLOCK_KEY, settings.mode);
+    const nextMode = $("cfg-mode").value === "live" ? "live" : "demo";
+    const nextUrl = normalizeWorkerUrl($("cfg-worker-url").value);
+    const nextToken = $("cfg-token").value.trim();
+    if (nextMode === "live" && (!nextToken || !nextUrl)) {
+      $("cfg-health-status").textContent = "Live mode requires both a Bridge Worker URL and an Access Token.";
+      return;
+    }
+    settings.mode = nextMode;
+    settings.workerUrl = nextUrl;
+    settings.token = nextToken;
     settings.pollMs = Math.max(1000, Number($("cfg-poll-ms").value) || 2500);
-    saveSettings(); $("settings-modal").classList.add("hidden"); lastEtag = null;
-    if (settings.mode === "live") { clearInterval(demoSimTimer); await pollLiveState(); toast("Connected to Live Cloudflare Worker"); }
-    else { clearTimeout(pollTimer); if (!state || state.tasks.length === 0) state = createDemoState(); startDemoSimulation(); renderAll(); toast("Switched to Demo Mode"); }
+    if (nextMode === "live") {
+      storeToken(nextToken, Boolean(localStorage.getItem(TOKEN_KEY)));
+    } else {
+      sessionStorage.setItem(UNLOCK_KEY, "demo");
+    }
+    saveSettings();
+    $("settings-modal").classList.add("hidden");
+    lastEtag = null;
+    if (settings.mode === "live") {
+      clearInterval(demoSimTimer);
+      await pollLiveState();
+      toast("Connected to Free KV Cloudflare Worker");
+    } else {
+      clearTimeout(pollTimer);
+      const cachedDemo = await idbLoadState("demo");
+      state = cachedDemo && cachedDemo.tasks?.length ? cachedDemo : createDemoState();
+      selectedTaskId = state.tasks[0]?.id || null;
+      startDemoSimulation();
+      renderAll();
+      toast("Switched to Demo Mode");
+    }
   };
 }
 
@@ -1095,41 +1451,110 @@ function wireGate() {
   $("gate-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const token = $("gate-token").value.trim();
-    const url = $("gate-worker-url").value.trim().replace(/\/$/, "");
-    if (!token) { $("gate-error").textContent = "Access token is required for Live Chat."; return; }
-    if (!/^https:\/\/[^\s/]+/.test(url)) { $("gate-error").textContent = "Enter a valid https:// Bridge Worker URL."; return; }
-    $("gate-error").textContent = "Checking access…";
+    const url = normalizeWorkerUrl($("gate-worker-url").value);
+    $("gate-worker-url").value = url;
+
+    if (!token) { $("gate-error").textContent = "Access token is required for Live Chat."; $("gate-token").focus(); return; }
+    if (!/^https:\/\/[^\s/]+/.test(url)) { $("gate-error").textContent = "Enter a valid https:// Bridge Worker URL (e.g. https://syncore-si-bridge.your-subdomain.workers.dev)."; $("gate-worker-url").focus(); return; }
+
+    const unlockBtn = $("btn-gate-unlock");
+    unlockBtn.disabled = true;
+    const origText = unlockBtn.textContent;
+    unlockBtn.textContent = "Verifying…";
+    $("gate-error").textContent = "";
+
     try {
       const res = await fetch(url + "/api/state", { headers: { Authorization: "Bearer " + token } });
-      if (res.status === 401 || res.status === 403) { $("gate-error").textContent = "Invalid access token"; return; }
-      if (!res.ok && res.status !== 304) { $("gate-error").textContent = "Worker responded HTTP " + res.status; return; }
-    } catch (err) { $("gate-error").textContent = "Could not reach Worker: " + err.message; return; }
-    settings.mode = "live"; settings.workerUrl = url; settings.token = token;
-    storeToken(token, $("gate-remember").checked); sessionStorage.setItem(UNLOCK_KEY, "live"); saveSettings();
-    $("gate-token").value = ""; hideGate(); lastEtag = null; clearInterval(demoSimTimer); await pollLiveState(); toast("Live Chat unlocked");
+      if (res.status === 401 || res.status === 403) {
+        $("gate-error").textContent = "Invalid access token. Verify UI_ACCESS_TOKEN in Cloudflare Worker Settings.";
+        return;
+      }
+      if (res.status === 503) {
+        let detail = "";
+        try { detail = (await res.json()).error || ""; } catch {}
+        $("gate-error").textContent = "Worker misconfigured (HTTP 503): " + (detail || "check UI_ACCESS_TOKEN secret & SYNCORE_KV binding.");
+        return;
+      }
+      if (!res.ok && res.status !== 304) {
+        $("gate-error").textContent = "Worker responded HTTP " + res.status + ". Verify the Bridge Worker URL.";
+        return;
+      }
+    } catch {
+      $("gate-error").textContent = "Could not reach Bridge Worker. Check the URL, that the Worker is deployed, and that ALLOWED_ORIGIN includes this site.";
+      return;
+    } finally {
+      unlockBtn.disabled = false;
+      unlockBtn.textContent = origText;
+    }
+
+    settings.mode = "live";
+    settings.workerUrl = url;
+    settings.token = token;
+    storeToken(token, $("gate-remember").checked);
+    saveSettings();
+    $("gate-token").value = "";
+    hideGate();
+    lastEtag = null;
+    clearInterval(demoSimTimer);
+    await pollLiveState();
+    toast("Live Chat unlocked (Free KV Bridge)");
   });
-  $("btn-gate-demo").onclick = () => {
-    clearToken(); settings.token = ""; settings.mode = "demo"; saveSettings(); sessionStorage.setItem(UNLOCK_KEY, "demo");
-    hideGate(); clearTimeout(pollTimer); if (!state || !state.tasks?.length) state = createDemoState(); startDemoSimulation(); renderAll(); toast("Local Demo — no bot connection");
+
+  $("btn-gate-demo").onclick = async () => {
+    clearToken();
+    settings.token = "";
+    settings.mode = "demo";
+    saveSettings();
+    sessionStorage.setItem(UNLOCK_KEY, "demo");
+    hideGate();
+    clearTimeout(pollTimer);
+    const cachedDemo = await idbLoadState("demo");
+    state = cachedDemo && cachedDemo.tasks?.length ? cachedDemo : createDemoState();
+    selectedTaskId = state.tasks[0]?.id || null;
+    forceScrollNextRender = true;
+    startDemoSimulation();
+    renderAll();
+    toast("Local Demo — no bot connection");
   };
+
   $("btn-lock").onclick = () => lockSession("");
 }
 
 async function init() {
   wireEvents();
   wireGate();
-  if (!isUnlocked()) { settings.mode = "demo"; showGate(""); }
+  if (!isUnlocked()) {
+    settings.mode = "demo";
+    showGate("");
+  }
   miniOrb = new SwarmScene3D($("mini-orb-container"), null, { ambientOnly: true });
   scene3d = new SwarmScene3D($("scene3d-container"), $("scene3d-tooltip"), {
-    onSelectTask: (id) => { isWelcomeView = false; selectedTaskId = id; renderAll(); }
+    onSelectTask: (id) => {
+      isWelcomeView = false;
+      selectedTaskId = id;
+      forceScrollNextRender = true;
+      $("swarm-modal").classList.add("hidden");
+      renderAll();
+    }
   });
-  const cached = await idbLoadState();
+
   if (!isUnlocked()) {
-    state = cached && cached.tasks?.length ? cached : createDemoState(); selectedTaskId = state.tasks[0]?.id || null; renderAll();
+    const cachedDemo = await idbLoadState("demo");
+    state = cachedDemo && cachedDemo.tasks?.length ? cachedDemo : createDemoState();
+    selectedTaskId = state.tasks[0]?.id || null;
+    renderAll();
   } else if (settings.mode === "live" && settings.workerUrl) {
-    state = cached || createDemoState(); selectedTaskId = state.tasks[0]?.id || null; renderAll(); pollLiveState();
+    const cachedLive = await idbLoadState("live");
+    state = cachedLive || createDemoState();
+    selectedTaskId = state.tasks[0]?.id || null;
+    renderAll();
+    pollLiveState();
   } else {
-    state = cached && cached.tasks?.length ? cached : createDemoState(); selectedTaskId = state.tasks[0]?.id || null; renderAll(); startDemoSimulation();
+    const cachedDemo = await idbLoadState("demo");
+    state = cachedDemo && cachedDemo.tasks?.length ? cachedDemo : createDemoState();
+    selectedTaskId = state.tasks[0]?.id || null;
+    renderAll();
+    startDemoSimulation();
   }
 }
 

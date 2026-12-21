@@ -1,8 +1,8 @@
 /**
  * SynCore-SI Refined 3D Silver-Glass Orbital Core & Parallel Swarm
- * Understated monochrome / frosted-glass Three.js aesthetic (with 2D Canvas fallback).
- * Supports both the interactive Swarm Inspector drawer (up to 12 orbiting nodes)
- * and the whisper-subtle ambient welcome orb.
+ * Understated monochrome / frosted-glass Three.js aesthetic (with automatic 2D Canvas fallback).
+ * Supports both the interactive Swarm Inspector modal (up to 12 orbiting nodes)
+ * and the whisper-subtle ambient welcome/sidebar orb.
  */
 
 const STATUS_PALETTE = {
@@ -39,6 +39,7 @@ export class SwarmScene3D {
     this.dragMoved = false;
     this.lastPointer = { x: 0, y: 0 };
     this.hoveredTask = null;
+    this._loopStarted = false;
     this._init();
   }
 
@@ -52,15 +53,29 @@ export class SwarmScene3D {
   }
 
   _initWebGL(THREE) {
+    if (!this.container) return;
     const width = this.container.clientWidth || (this.ambientOnly ? 128 : 290);
     const height = this.container.clientHeight || (this.ambientOnly ? 128 : 220);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    } catch {
+      this._initFallback2D();
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     this.container.appendChild(renderer.domElement);
 
+    renderer.domElement.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      try { renderer.domElement.remove(); } catch {}
+      this.renderer = null;
+      this._initFallback2D();
+    }, false);
+
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(40, width / Math.max(height, 1), 0.1, 100);
     camera.position.set(0, 0.7, this.ambientOnly ? 3.8 : 6.0);
     camera.lookAt(0, 0, 0);
 
@@ -122,7 +137,7 @@ export class SwarmScene3D {
     this.mode = "webgl";
 
     if (!this.ambientOnly) { this._bindEvents(renderer.domElement); this._syncNodesWebGL(); }
-    this._loop(0);
+    this._startLoop();
   }
 
   _syncNodesWebGL() {
@@ -164,13 +179,14 @@ export class SwarmScene3D {
   }
 
   _initFallback2D() {
+    if (!this.container) return;
     const canvas = document.createElement("canvas");
     canvas.width = this.container.clientWidth || (this.ambientOnly ? 128 : 290);
     canvas.height = this.container.clientHeight || (this.ambientOnly ? 128 : 220);
     this.container.appendChild(canvas);
     this.canvas2d = canvas; this.ctx2d = canvas.getContext("2d"); this.nodes2d = []; this.mode = "canvas2d";
     if (!this.ambientOnly) this._bindEvents(canvas);
-    this._loop(0);
+    this._startLoop();
   }
 
   _bindEvents(domEl) {
@@ -180,6 +196,7 @@ export class SwarmScene3D {
     window.addEventListener("pointerup", () => { this.isDragging = false; });
     domEl.addEventListener("pointermove", (e) => {
       const rect = domEl.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
       const x = e.clientX - rect.left; const y = e.clientY - rect.top;
       if (this.isDragging) {
         const dx = e.clientX - this.lastPointer.x; const dy = e.clientY - this.lastPointer.y;
@@ -194,7 +211,9 @@ export class SwarmScene3D {
     });
     domEl.addEventListener("pointerleave", () => { this.hoveredTask = null; this._hideTooltip(); });
     domEl.addEventListener("click", () => { if (!this.dragMoved && this.hoveredTask) this.onSelectTask(this.hoveredTask.id); });
-    new ResizeObserver(() => this.resize()).observe(this.container);
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => this.resize()).observe(this.container);
+    }
   }
 
   _checkHoverWebGL(px, py) {
@@ -218,7 +237,7 @@ export class SwarmScene3D {
     if (!this.tooltipEl) return;
     const f = (task.falsification && task.falsification.status) || "UNCHECKED";
     this.tooltipEl.innerHTML = "<strong>" + escapeHtml(task.title) + "</strong><br/><span class=\"mono\">" + (task.progress_pct ?? 0) + "% · " + escapeHtml(f) + "</span><br/><span class=\"muted\">" + escapeHtml(task.phase || "") + "</span>";
-    this.tooltipEl.style.left = Math.min(x + 12, (this.container.clientWidth || 280) - 180) + "px";
+    this.tooltipEl.style.left = Math.min(x + 12, Math.max(20, (this.container.clientWidth || 280) - 180)) + "px";
     this.tooltipEl.style.top = Math.max(8, y - 48) + "px";
     this.tooltipEl.classList.remove("hidden");
   }
@@ -234,8 +253,10 @@ export class SwarmScene3D {
   setReducedMotion(flag) { this.reducedMotion = Boolean(flag); }
 
   resize() {
-    const w = this.container.clientWidth || (this.ambientOnly ? 128 : 290);
-    const h = this.container.clientHeight || (this.ambientOnly ? 128 : 220);
+    if (!this.container) return;
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    if (!w || !h) return;
     if (this.mode === "webgl" && this.renderer) {
       this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.renderer.setSize(w, h);
     } else if (this.mode === "canvas2d" && this.canvas2d) {
@@ -243,12 +264,20 @@ export class SwarmScene3D {
     }
   }
 
+  _startLoop() {
+    if (this._loopStarted) return;
+    this._loopStarted = true;
+    this._loop(0);
+  }
+
   _loop(ts) {
     requestAnimationFrame((t) => this._loop(t));
+    // Pause rendering while container is hidden (e.g. closed modal)
+    if (!this.container || this.container.clientWidth === 0 || this.container.clientHeight === 0) return;
     if (this.reducedMotion && ts - this.lastFrameTime < 120) return;
     this.lastFrameTime = ts;
     if (!this.isDragging && !this.reducedMotion) this.rotY += this.ambientOnly ? 0.0022 : 0.0028;
-    if (this.mode === "webgl") {
+    if (this.mode === "webgl" && this.renderer) {
       this.root.rotation.y = this.rotY; this.root.rotation.x = this.rotX;
       this.coreMesh.rotation.y -= 0.0025; this.coreWire.rotation.y += 0.002;
       for (const mesh of this.nodeMeshes) {
@@ -257,7 +286,7 @@ export class SwarmScene3D {
         if (halo) { halo.position.copy(mesh.position); halo.lookAt(this.camera.position); }
       }
       this.renderer.render(this.scene, this.camera);
-    } else if (this.mode === "canvas2d") { this._draw2D(ts); }
+    } else if (this.mode === "canvas2d" && this.ctx2d) { this._draw2D(ts); }
   }
 
   _draw2D(ts) {
