@@ -1,15 +1,14 @@
 /**
  * SynCore-SI 3D-Visualisierungsmodul
- * 1) SyntheticCore3D: Modernes, präzises geometrisches 3D-Symbol für
- *    „Synthetic Core Super Intelligence“ (facettiertes Kristall-Oktaeder mit
- *    präzisen Kanten, gegenläufige geodätische Gitterhülle mit Knotenpunkten,
- *    zwei kalibrierte Gyroskop-Orbitalringe mit Signalpunkten).
+ * 1) SyntheticCore3D: Rotierendes 3D-Markenzeichen, 100 % kongruent zum offiziellen
+ *    SYNCORE-SI-Logo (mehrschichtiger sechseckiger Präzisionsrahmen in Platin/Schiefer
+ *    und Cyan, umschließt ein leuchtendes cyanfarbenes Neural-Kern-Knotengitter).
  * 2) SwarmScene3D: 3D-Schwarmansicht paralleler Aufgaben.
  * Automatischer 2D-Canvas-Fallback ohne WebGL und Beachtung von prefers-reduced-motion.
  */
 
 const STATUS_PALETTE = {
-  running: { hex: 0x7c8cff, css: "#7c8cff", cls: "running", label: "Läuft" },
+  running: { hex: 0x06b6d4, css: "#06b6d4", cls: "running", label: "Läuft" },
   verified: { hex: 0x34d399, css: "#34d399", cls: "verified", label: "Abgeschlossen" },
   amber: { hex: 0xfbbf24, css: "#fbbf24", cls: "amber", label: "Prüfung / Pause" },
   killed: { hex: 0xf87171, css: "#f87171", cls: "killed", label: "Beendet" },
@@ -45,13 +44,13 @@ function prefersReducedMotion() {
 }
 
 export class SyntheticCore3D {
-  constructor(container, { size = 152, compact = false } = {}) {
+  constructor(container, { size = 156, compact = false } = {}) {
     this.container = container;
     this.size = size;
     this.compact = compact;
     this.reducedMotion = prefersReducedMotion();
     this.mode = "init";
-    this.angle = 0.55;
+    this.angle = 0.45;
     this._raf = null;
     this._disposed = false;
 
@@ -104,99 +103,114 @@ export class SyntheticCore3D {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(34, w / Math.max(h, 1), 0.1, 100);
-    camera.position.set(0, 0.25, 4.9);
+    camera.position.set(0, 0.22, 5.0);
     camera.lookAt(0, 0, 0);
 
-    // Präzise Studio-Ausleuchtung für klaren Tiefenkontrast im Dunkelmodus
-    scene.add(new THREE.AmbientLight(0xc7d2fe, 0.7));
-    const key = new THREE.DirectionalLight(0xe0e7ff, 1.85);
-    key.position.set(3.5, 5, 5);
+    scene.add(new THREE.AmbientLight(0xe0f2fe, 0.85));
+    const key = new THREE.DirectionalLight(0xffffff, 1.8);
+    key.position.set(4, 5, 5);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x5eead4, 1.35);
-    rim.position.set(-4.5, -2.5, 3);
-    scene.add(rim);
-    const under = new THREE.DirectionalLight(0x7c8cff, 0.75);
-    under.position.set(0, -4, -3);
-    scene.add(under);
+    const cyanRim = new THREE.DirectionalLight(0x22d3ee, 1.6);
+    cyanRim.position.set(-4, -2, 4);
+    scene.add(cyanRim);
 
     const root = new THREE.Group();
     scene.add(root);
 
-    // 1. Innerer synthetischer Kristallkern (facettiertes Oktaeder + scharfe Kanten)
-    const coreGroup = new THREE.Group();
-    const nucGeo = new THREE.OctahedronGeometry(0.62, 0);
-    const nucMat = new THREE.MeshPhysicalMaterial({
-      color: 0x6366f1,
-      emissive: 0x1e1b4b,
-      emissiveIntensity: 0.65,
-      roughness: 0.12,
-      metalness: 0.72,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.1,
-      flatShading: true
+    // 1. Mehrschichtiger sechseckiger Rahmen (kongruent zum offiziellen Logo)
+    const hexFrameGroup = new THREE.Group();
+    // Äußerer metallischer Platin/Schiefer-Sechseckring (6 Segmente -> exaktes Hexagon!)
+    const outerHexGeo = new THREE.TorusGeometry(1.42, 0.068, 12, 6);
+    const outerHexMat = new THREE.MeshPhysicalMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.2,
+      metalness: 0.78,
+      clearcoat: 0.85
     });
-    coreGroup.add(new THREE.Mesh(nucGeo, nucMat));
+    const outerHex = new THREE.Mesh(outerHexGeo, outerHexMat);
+    outerHex.rotation.z = Math.PI / 6; // Pointy-top Hexagon wie im Logo
+    hexFrameGroup.add(outerHex);
 
-    const edgeGeo = new THREE.EdgesGeometry(nucGeo);
-    const edgeMat = new THREE.LineBasicMaterial({ color: 0xe0e7ff, transparent: true, opacity: 0.85 });
-    coreGroup.add(new THREE.LineSegments(edgeGeo, edgeMat));
-    root.add(coreGroup);
+    // Innerer cyanfarbener Präzisions-Sechseckring
+    const innerHexGeo = new THREE.TorusGeometry(1.18, 0.026, 12, 6);
+    const innerHexMat = new THREE.MeshBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.85 });
+    const innerHex = new THREE.Mesh(innerHexGeo, innerHexMat);
+    innerHex.rotation.z = Math.PI / 6;
+    hexFrameGroup.add(innerHex);
 
-    // 2. Gegenläufige geodätische Architektur-Hülle mit 6 Achsenknoten
-    const latticeGroup = new THREE.Group();
-    const shellGeo = new THREE.IcosahedronGeometry(1.02, 0);
-    const shellEdges = new THREE.EdgesGeometry(shellGeo);
-    const shellMat = new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.34 });
-    latticeGroup.add(new THREE.LineSegments(shellEdges, shellMat));
+    // Zweiter gekreuzter räumlicher Sechseckring für echte 3D-Tiefe
+    const depthHexGeo = new THREE.TorusGeometry(1.36, 0.022, 10, 6);
+    const depthHexMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.32 });
+    const depthHex = new THREE.Mesh(depthHexGeo, depthHexMat);
+    depthHex.rotation.y = Math.PI / 2;
+    depthHex.rotation.z = Math.PI / 6;
+    hexFrameGroup.add(depthHex);
 
-    const nodeGeo = new THREE.SphereGeometry(0.036, 12, 12);
-    const nodeMat = new THREE.MeshBasicMaterial({ color: 0x5eead4 });
-    const axisPts = [
-      [1.02, 0, 0], [-1.02, 0, 0],
-      [0, 1.02, 0], [0, -1.02, 0],
-      [0, 0, 1.02], [0, 0, -1.02]
-    ];
-    axisPts.forEach(([x, y, z]) => {
-      const m = new THREE.Mesh(nodeGeo, nodeMat);
-      m.position.set(x, y, z);
-      latticeGroup.add(m);
+    root.add(hexFrameGroup);
+
+    // 2. Cyanfarbenes Neural-Kern-Knotengitter im Zentrum
+    const neuralGroup = new THREE.Group();
+    const hexNodeCoords = [];
+    const nr = 0.78;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + Math.PI / 6;
+      hexNodeCoords.push([Math.cos(a) * nr, Math.sin(a) * nr, (i % 2 === 0 ? 0.16 : -0.16)]);
+    }
+    // Zwei Tiefen-Polknoten für volle 3D-Symmetrie
+    hexNodeCoords.push([0, 0, 0.62]);
+    hexNodeCoords.push([0, 0, -0.62]);
+
+    // Verbindungs-Synapsen (radial zum Zentrum + Sechseck-Ring + Tiefenverbindungen)
+    const lineVerts = [];
+    const pushSeg = (p1, p2) => {
+      lineVerts.push(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+    };
+    const center = [0, 0, 0];
+    for (let i = 0; i < 6; i++) {
+      pushSeg(center, hexNodeCoords[i]);
+      pushSeg(hexNodeCoords[i], hexNodeCoords[(i + 1) % 6]);
+      pushSeg(hexNodeCoords[i], hexNodeCoords[6]);
+      pushSeg(hexNodeCoords[i], hexNodeCoords[7]);
+    }
+    pushSeg(center, hexNodeCoords[6]);
+    pushSeg(center, hexNodeCoords[7]);
+
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute("position", new THREE.Float32BufferAttribute(lineVerts, 3));
+    const lineMat = new THREE.LineBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.78 });
+    neuralGroup.add(new THREE.LineSegments(lineGeo, lineMat));
+
+    // Leuchtende cyanfarbene Neural-Knoten
+    const nodeGeo = new THREE.SphereGeometry(0.072, 16, 16);
+    const nodeMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+    hexNodeCoords.forEach(([x, y, z], idx) => {
+      const n = new THREE.Mesh(idx >= 6 ? new THREE.SphereGeometry(0.056, 14, 14) : nodeGeo, nodeMat);
+      n.position.set(x, y, z);
+      neuralGroup.add(n);
     });
-    root.add(latticeGroup);
 
-    // 3. Zwei präzise, gegenläufige Gyroskop-Orbitalringe (ikonisch, nicht überladen)
-    const ringConfigs = [
-      { r: 1.38, tube: 0.017, rx: 1.12, ry: 0.32, color: 0x7c8cff, nodeCol: 0xe0e7ff, opacity: 0.72 },
-      { r: 1.44, tube: 0.015, rx: -1.04, ry: 1.18, color: 0x5eead4, nodeCol: 0x99f6e4, opacity: 0.58 }
-    ];
-    const rings = ringConfigs.map((cfg, idx) => {
-      const grp = new THREE.Group();
-      const tGeo = new THREE.TorusGeometry(cfg.r, cfg.tube, 16, 112);
-      const tMat = new THREE.MeshBasicMaterial({ color: cfg.color, transparent: true, opacity: cfg.opacity });
-      grp.add(new THREE.Mesh(tGeo, tMat));
+    // Zentraler leuchtender Cyan-Kern (3-stufig wie im offiziellen Logo)
+    const coreOuter = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 24, 24),
+      new THREE.MeshBasicMaterial({ color: 0x0891b2, transparent: true, opacity: 0.65 })
+    );
+    const coreMid = new THREE.Mesh(
+      new THREE.SphereGeometry(0.145, 20, 20),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee })
+    );
+    const coreInner = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 16), ringMat);
+    neuralGroup.add(coreOuter, coreMid, coreInner);
 
-      const satGeo = new THREE.SphereGeometry(0.062, 16, 16);
-      const satMat = new THREE.MeshBasicMaterial({ color: cfg.nodeCol });
-      const sat1 = new THREE.Mesh(satGeo, satMat);
-      sat1.position.set(cfg.r, 0, 0);
-      grp.add(sat1);
-
-      const sat2 = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 12), satMat);
-      sat2.position.set(-cfg.r, 0, 0);
-      grp.add(sat2);
-
-      grp.rotation.set(cfg.rx, cfg.ry, idx * 0.9);
-      root.add(grp);
-      return grp;
-    });
+    root.add(neuralGroup);
 
     this.THREE = THREE;
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
     this.root = root;
-    this.coreGroup = coreGroup;
-    this.latticeGroup = latticeGroup;
-    this.rings = rings;
+    this.hexFrameGroup = hexFrameGroup;
+    this.neuralGroup = neuralGroup;
     this.mode = "webgl";
 
     if (typeof ResizeObserver !== "undefined") {
@@ -254,12 +268,10 @@ export class SyntheticCore3D {
       if (!this.reducedMotion) this.angle += 0.011;
       if (this.mode === "webgl" && this.renderer) {
         if (!this.reducedMotion) {
-          this.coreGroup.rotation.y += 0.013;
-          this.coreGroup.rotation.x += 0.005;
-          this.latticeGroup.rotation.y -= 0.006;
-          this.latticeGroup.rotation.z += 0.003;
-          this.rings[0].rotation.z += 0.014;
-          this.rings[1].rotation.z -= 0.011;
+          this.hexFrameGroup.rotation.y += 0.011;
+          this.hexFrameGroup.rotation.x = Math.sin(this.angle * 0.5) * 0.22;
+          this.neuralGroup.rotation.y -= 0.014;
+          this.neuralGroup.rotation.z += 0.004;
         }
         this.renderer.render(this.scene, this.camera);
       } else if (this.mode === "canvas2d" && this.ctx2d) {
@@ -280,79 +292,77 @@ export class SyntheticCore3D {
     const cy = h / 2;
     const r = Math.min(w, h) * 0.42;
     const a = this.angle;
+    const xScale = 0.68 + 0.32 * Math.abs(Math.cos(a * 0.85));
 
     ctx.clearRect(0, 0, w, h);
 
-    // Feines Tiefenleuchten
-    const grad = ctx.createRadialGradient(cx, cy, r * 0.06, cx, cy, r * 1.12);
-    grad.addColorStop(0, "rgba(124, 140, 255, 0.46)");
-    grad.addColorStop(0.55, "rgba(94, 234, 212, 0.14)");
-    grad.addColorStop(1, "rgba(124, 140, 255, 0)");
+    // Sanftes Cyan-Kernleuchten
+    const grad = ctx.createRadialGradient(cx, cy, r * 0.05, cx, cy, r * 1.05);
+    grad.addColorStop(0, "rgba(34, 211, 238, 0.48)");
+    grad.addColorStop(0.55, "rgba(6, 182, 212, 0.14)");
+    grad.addColorStop(1, "rgba(6, 182, 212, 0)");
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 1.12, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
     ctx.fill();
 
-    // Zwei präzise gekreuzte Orbitalringe
-    const rings = [
-      { tilt: 0.52, rx: r * 0.98, ry: r * 0.36, col: "rgba(124, 140, 255, 0.85)", nodeCol: "#e0e7ff", phase: a * 1.35 },
-      { tilt: -0.62, rx: r * 0.98, ry: r * 0.36, col: "rgba(94, 234, 212, 0.78)", nodeCol: "#5eead4", phase: -a * 1.1 + 1.8 }
-    ];
-
-    rings.forEach((rg) => {
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(rg.tilt);
-      ctx.strokeStyle = rg.col;
-      ctx.lineWidth = Math.max(1.2, r * 0.065);
+    // Äußerer & innerer sechseckiger Rahmen (3D-Perspektive)
+    const drawHex = (rad, stroke, lw, sx) => {
       ctx.beginPath();
-      ctx.ellipse(0, 0, rg.rx, rg.ry, 0, 0, Math.PI * 2);
+      for (let i = 0; i < 6; i++) {
+        const ang = (i * Math.PI) / 3 - Math.PI / 2;
+        const px = cx + Math.cos(ang) * rad * sx;
+        const py = cy + Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.lineJoin = "round";
       ctx.stroke();
+    };
 
-      const nx = Math.cos(rg.phase) * rg.rx;
-      const ny = Math.sin(rg.phase) * rg.ry;
-      ctx.fillStyle = rg.nodeCol;
-      ctx.beginPath();
-      ctx.arc(nx, ny, Math.max(1.8, r * 0.105), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    });
+    drawHex(r * 0.96, "rgba(226, 232, 240, 0.9)", Math.max(1.5, r * 0.095), xScale);
+    drawHex(r * 0.78, "rgba(6, 182, 212, 0.82)", Math.max(1, r * 0.045), xScale);
 
-    // Projizierter 3D-Oktaeder-Kern (scharfer Diamantschliff)
-    const verts = [
-      [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]
-    ].map(([x, y, z]) => {
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const x1 = x * ca - z * sa;
-      const z1 = x * sa + z * ca;
-      const cb = Math.cos(a * 0.55), sb = Math.sin(a * 0.55);
-      const y2 = y * cb - z1 * sb;
-      return [cx + x1 * r * 0.44, cy + y2 * r * 0.44];
-    });
-
-    // Gefüllter Kern
-    ctx.fillStyle = "rgba(99, 102, 241, 0.65)";
+    // 6 rotierende cyanfarbene Neural-Knoten + Synapsen
+    const nodes = [];
+    for (let i = 0; i < 6; i++) {
+      const ang = (i * Math.PI) / 3 - Math.PI / 2 + a * 0.65;
+      nodes.push([cx + Math.cos(ang) * r * 0.54 * xScale, cy + Math.sin(ang) * r * 0.54]);
+    }
+    ctx.strokeStyle = "rgba(6, 182, 212, 0.82)";
+    ctx.lineWidth = Math.max(0.9, r * 0.045);
     ctx.beginPath();
-    ctx.moveTo(verts[0][0], verts[0][1]);
-    ctx.lineTo(verts[2][0], verts[2][1]);
-    ctx.lineTo(verts[1][0], verts[1][1]);
-    ctx.lineTo(verts[3][0], verts[3][1]);
-    ctx.closePath();
-    ctx.fill();
-
-    const edges = [
-      [0, 2], [0, 3], [0, 4], [0, 5],
-      [1, 2], [1, 3], [1, 4], [1, 5],
-      [2, 4], [4, 3], [3, 5], [5, 2]
-    ];
-    ctx.strokeStyle = "rgba(224, 231, 255, 0.95)";
-    ctx.lineWidth = Math.max(1.1, r * 0.055);
-    ctx.beginPath();
-    edges.forEach(([i, j]) => {
-      ctx.moveTo(verts[i][0], verts[i][1]);
-      ctx.lineTo(verts[j][0], verts[j][1]);
-    });
+    for (let i = 0; i < 6; i++) {
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(nodes[i][0], nodes[i][1]);
+      ctx.moveTo(nodes[i][0], nodes[i][1]);
+      ctx.lineTo(nodes[(i + 1) % 6][0], nodes[(i + 1) % 6][1]);
+    }
     ctx.stroke();
+
+    ctx.fillStyle = "#22d3ee";
+    for (const [nx, ny] of nodes) {
+      ctx.beginPath();
+      ctx.arc(nx, ny, Math.max(1.5, r * 0.095), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Zentraler leuchtender Cyan-Kern
+    ctx.fillStyle = "#0891b2";
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(2.6, r * 0.2), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#22d3ee";
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(1.8, r * 0.13), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(0.9, r * 0.06), 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -416,28 +426,26 @@ export class SwarmScene3D {
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
     keyLight.position.set(4, 5, 5);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x9ca3af, 0.55);
-    fillLight.position.set(-4, -3, -2);
-    scene.add(fillLight);
 
     const root = new THREE.Group();
     scene.add(root);
 
-    const coreMesh = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(this.ambientOnly ? 0.92 : 0.88, 2),
-      new THREE.MeshPhysicalMaterial({ color: 0xd4d4d8, roughness: 0.22, metalness: 0.35, transparent: true, opacity: 0.28, flatShading: true })
+    const hexCore = new THREE.Mesh(
+      new THREE.TorusGeometry(0.95, 0.045, 10, 6),
+      new THREE.MeshPhysicalMaterial({ color: 0xcbd5e1, roughness: 0.22, metalness: 0.75 })
     );
-    root.add(coreMesh);
+    hexCore.rotation.z = Math.PI / 6;
+    root.add(hexCore);
 
-    const coreWire = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(this.ambientOnly ? 0.96 : 0.93, 1),
-      new THREE.MeshBasicMaterial({ color: 0xe5e7eb, wireframe: true, transparent: true, opacity: 0.22 })
+    const cyanCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 18, 18),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee })
     );
-    root.add(coreWire);
+    root.add(cyanCore);
 
     const ringMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(this.ambientOnly ? 1.28 : 2.05, 0.008, 12, 96),
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.14 })
+      new THREE.TorusGeometry(this.ambientOnly ? 1.28 : 2.05, 0.01, 12, 96),
+      new THREE.MeshBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.28 })
     );
     ringMesh.rotation.x = Math.PI / 2.2;
     root.add(ringMesh);
@@ -447,8 +455,7 @@ export class SwarmScene3D {
     this.scene = scene;
     this.camera = camera;
     this.root = root;
-    this.coreMesh = coreMesh;
-    this.coreWire = coreWire;
+    this.hexCore = hexCore;
     this.nodesGroup = new THREE.Group();
     this.root.add(this.nodesGroup);
     this.nodeMeshes = [];
@@ -583,7 +590,7 @@ export class SwarmScene3D {
       if (!this.reducedMotion && !this.isDragging) this.rotY += 0.004;
       if (this.mode === "webgl" && this.renderer) {
         this.root.rotation.y = this.rotY; this.root.rotation.x = this.rotX;
-        if (!this.reducedMotion) this.coreWire.rotation.y -= 0.003;
+        if (!this.reducedMotion && this.hexCore) this.hexCore.rotation.y -= 0.006;
         this.renderer.render(this.scene, this.camera);
       } else if (this.mode === "canvas2d" && this.ctx2d) {
         this._draw2D(ts);
@@ -597,9 +604,9 @@ export class SwarmScene3D {
     const ctx = this.ctx2d; const w = this.canvas2d.width; const h = this.canvas2d.height;
     const cx = w / 2; const cy = h / 2; ctx.clearRect(0, 0, w, h);
     const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, this.ambientOnly ? 40 : 34);
-    grad.addColorStop(0, "rgba(229, 231, 235, 0.45)"); grad.addColorStop(1, "rgba(229, 231, 235, 0)");
+    grad.addColorStop(0, "rgba(34, 211, 238, 0.45)"); grad.addColorStop(1, "rgba(6, 182, 212, 0)");
     ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(cx, cy, this.ambientOnly ? 40 : 34, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.strokeStyle = "rgba(6, 182, 212, 0.25)";
     ctx.beginPath(); ctx.ellipse(cx, cy, w * 0.34, h * 0.26, 0, 0, Math.PI * 2); ctx.stroke();
     if (this.ambientOnly) return;
     const visible = this.tasks.slice(0, 12); this.nodes2d = [];
@@ -608,7 +615,7 @@ export class SwarmScene3D {
       const x = cx + Math.cos(a) * (w * 0.34);
       const y = cy + Math.sin(a) * (h * 0.26) + Math.sin(ts * 0.0018 + idx) * 3;
       const c = classifyTaskVisual(task).css;
-      ctx.strokeStyle = c; ctx.globalAlpha = 0.2; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+      ctx.strokeStyle = c; ctx.globalAlpha = 0.22; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
       ctx.globalAlpha = 1; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, task.id === this.selectedTaskId ? 6.5 : 4.5, 0, Math.PI * 2); ctx.fill();
       this.nodes2d.push({ x, y, task });
     });

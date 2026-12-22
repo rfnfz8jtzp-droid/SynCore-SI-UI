@@ -1,7 +1,7 @@
-import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-7";
+import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-8";
 
 const DEFAULT_WORKER_URL = "https://syncore-si-bridge.z7cdpfm487.workers.dev";
-const VIS_DATA_URL = "./visualizer-data.json?v=20261222-7";
+const VIS_DATA_URL = "./visualizer-data.json?v=20261222-8";
 const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024;
 const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
@@ -1031,7 +1031,7 @@ function renderGrowthChart(growth) {
   for (const seg of segments) {
     if (seg.length >= 2) {
       const d = seg.map((p, i) => (i === 0 ? "M" : "L") + xOf(p[0]).toFixed(1) + "," + yOf(p[1]).toFixed(1)).join(" ");
-      parts.push("<path d=\"" + d + "\" fill=\"none\" stroke=\"#7c8cff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>");
+      parts.push("<path d=\"" + d + "\" fill=\"none\" stroke=\"#06b6d4\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>");
     }
   }
 
@@ -1039,7 +1039,7 @@ function renderGrowthChart(growth) {
   for (const [c, v] of points) {
     const cx = xOf(c).toFixed(1);
     const cy = yOf(v).toFixed(1);
-    const col = c === 0 ? "#94a3b8" : (c === 63 ? "#5eead4" : "#7c8cff");
+    const col = c === 0 ? "#94a3b8" : (c === 63 ? "#22d3ee" : "#06b6d4");
     parts.push("<circle class=\"vis-pt\" cx=\"" + cx + "\" cy=\"" + cy + "\" r=\"3.2\" fill=\"" + col + "\" stroke=\"#0b0d12\" stroke-width=\"1.2\" data-cycle=\"" + c + "\" data-val=\"" + v + "\"/>");
   }
 
@@ -1244,6 +1244,8 @@ function wireEvents() {
   $("btn-quick-new").addEventListener("click", startNewTaskView);
   $("menu-new-task").addEventListener("click", startNewTaskView);
   $("btn-visualizer-toggle").addEventListener("click", toggleVisualizer);
+  const brandBtn = $("btn-brand-home");
+  if (brandBtn) brandBtn.addEventListener("click", toggleVisualizer);
   $("menu-visualizer").addEventListener("click", openVisualizer);
   $("btn-vis-close").addEventListener("click", closeVisualizer);
 

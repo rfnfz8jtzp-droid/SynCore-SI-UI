@@ -1439,3 +1439,110 @@ html, body {
   .vis-goal-name { font-size: 14px; }
   .vis-goal-top { flex-direction: column; align-items: flex-start; gap: 6px; }
 }
+
+
+/* v4 Offizielle SYNCORE SI Markenidentität (Sechseck + Cyan-Neural-Kern) */
+:root {
+  --brand-cyan: #06b6d4;
+  --brand-cyan-bright: #22d3ee;
+}
+
+.brand-mark-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid rgba(6, 182, 212, 0.35);
+  background: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 0 14px rgba(6, 182, 212, 0.18);
+  transition: transform 0.14s ease, box-shadow 0.15s ease;
+}
+.brand-mark-btn:hover {
+  transform: scale(1.04);
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.34);
+}
+.brand-mark-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 7px;
+}
+
+.core-pill-btn {
+  border-color: rgba(6, 182, 212, 0.38);
+  background: rgba(6, 182, 212, 0.1);
+}
+.core-pill-btn:hover {
+  background: rgba(6, 182, 212, 0.2);
+  border-color: rgba(34, 211, 238, 0.6);
+}
+.core-pill-btn.active {
+  background: rgba(6, 182, 212, 0.25);
+  border-color: rgba(34, 211, 238, 0.72);
+}
+
+/* Offizielle helle Logo-Plaketten auf dunkler Oberfläche */
+.gate-brand-plaque {
+  align-self: center;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(6, 182, 212, 0.45);
+  box-shadow: 0 8px 28px rgba(6, 182, 212, 0.18);
+  margin-bottom: 4px;
+}
+.gate-brand-logo {
+  display: block;
+  height: 54px;
+  width: auto;
+}
+
+.vis-brand-plaque {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(6, 182, 212, 0.42);
+  box-shadow: 0 6px 20px rgba(6, 182, 212, 0.16);
+}
+.vis-brand-logo {
+  display: block;
+  height: 36px;
+  width: auto;
+}
+
+.welcome-brand-plaque {
+  padding: 7px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(6, 182, 212, 0.4);
+  box-shadow: 0 8px 26px rgba(6, 182, 212, 0.16);
+}
+.welcome-brand-logo {
+  display: block;
+  height: 44px;
+  width: auto;
+}
+
+.vis-goals-card {
+  border-color: rgba(6, 182, 212, 0.34);
+  background: radial-gradient(circle at 92% 0%, rgba(6, 182, 212, 0.12), transparent 50%), rgba(18, 22, 32, 0.94);
+}
+.vis-goal-idx { color: var(--brand-cyan-bright); }
+.vis-goal-row:hover { border-color: rgba(34, 211, 238, 0.38); }
+.vis-metric-badge {
+  border-color: rgba(6, 182, 212, 0.4);
+  background: rgba(6, 182, 212, 0.14);
+  color: #a5f3fc;
+}
+
+@media (max-width: 640px) {
+  .brand-mark-btn { width: 32px; height: 32px; }
+  .vis-brand-logo { height: 30px; }
+  .gate-brand-logo { height: 46px; }
+}
