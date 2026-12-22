@@ -6,10 +6,10 @@
  */
 
 const STATUS_PALETTE = {
-  running: { hex: 0xe5e7eb, css: "#e5e7eb", cls: "running", label: "Active" },
-  verified: { hex: 0x34d399, css: "#34d399", cls: "verified", label: "Verified" },
-  amber: { hex: 0xfbbf24, css: "#fbbf24", cls: "amber", label: "Red-Team / Cooldown" },
-  killed: { hex: 0xf87171, css: "#f87171", cls: "killed", label: "Pruned" }
+  running: { hex: 0xe5e7eb, css: "#e5e7eb", cls: "running", label: "Aktiv" },
+  verified: { hex: 0x34d399, css: "#34d399", cls: "verified", label: "Abgeschlossen" },
+  amber: { hex: 0xfbbf24, css: "#fbbf24", cls: "amber", label: "Prüfung / Pause" },
+  killed: { hex: 0xf87171, css: "#f87171", cls: "killed", label: "Beendet" }
 };
 
 export function classifyTaskVisual(task) {
@@ -235,7 +235,7 @@ export class SwarmScene3D {
 
   _showTooltip(task, x, y) {
     if (!this.tooltipEl) return;
-    const f = (task.falsification && task.falsification.status) || "UNCHECKED";
+    const f = (task.falsification && task.falsification.status) || "Offen";
     this.tooltipEl.innerHTML = "<strong>" + escapeHtml(task.title) + "</strong><br/><span class=\"mono\">" + (task.progress_pct ?? 0) + "% · " + escapeHtml(f) + "</span><br/><span class=\"muted\">" + escapeHtml(task.phase || "") + "</span>";
     this.tooltipEl.style.left = Math.min(x + 12, Math.max(20, (this.container.clientWidth || 280) - 180)) + "px";
     this.tooltipEl.style.top = Math.max(8, y - 48) + "px";
@@ -312,5 +312,10 @@ export class SwarmScene3D {
 }
 
 function escapeHtml(str) {
-  return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const amp = String.fromCharCode(38);
+  return String(str || "")
+    .replace(/&/g, amp + "amp;")
+    .replace(/</g, amp + "lt;")
+    .replace(/>/g, amp + "gt;")
+    .replace(/"/g, amp + "quot;");
 }
