@@ -1,7 +1,7 @@
-import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-12";
+import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-13";
 
 const DEFAULT_WORKER_URL = "https://syncore-si-bridge.z7cdpfm487.workers.dev";
-const VIS_DATA_URL = "./visualizer-data.json?v=20261222-12";
+const VIS_DATA_URL = "./visualizer-data.json?v=20261222-13";
 const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024;
 const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
@@ -74,7 +74,7 @@ const $ = (id) => document.getElementById(id);
 
 let settings = loadSettings();
 let state = null;
-const FALLBACK_VIS_DATA = {"stand_mez":"22.12.2026, 03:47 MEZ","core_activity":{"latest_cycle":71,"next_cycle":72,"lock_state":"Freigegeben","lock_detail":"Bereit für Zyklus 072","preregistration":"Abgeschlossen (Zyklus 071)","result_summary":"1 offen · 11 verworfen","confirmation_state":"Externe Prüfung ausstehend","is_unconfirmed":true,"metrics_note":"Abgeleiteter Gesamtwert zuletzt bis Zyklus 063 dokumentiert (Z62, Z64 und Z68–Z70 entfernt)."},"goals":[{"id":"g1","label":"Annäherung an Superintelligenz","achieved_pct":null,"forecast":null},{"id":"g2","label":"Neuartige Technologien und Vermögensstrategien","achieved_pct":null,"forecast":null},{"id":"g3","label":"Eigenständigkeit, Antrieb und Selbstverbesserung","achieved_pct":null,"forecast":null},{"id":"g4","label":"Überprüfbare neuartige Ergebnisse","achieved_pct":null,"forecast":null},{"id":"g5","label":"Transparenz auf Abruf","achieved_pct":null,"forecast":null}],"growth":{"metric_label":"Abgeleiteter Gesamtwert","metric_type":"abgeleitet","metric_formula_note":"Kubikwurzel aus Gesamtgüte, externer Prüfung und Artefakt-Überleben","min_cycle":0,"max_cycle":71,"removed_cycles":[68,69,70],"points":[[0,0],[12,29.2],[13,33.6],[14,33.6],[15,34],[17,33],[18,30.3],[19,29.7],[20,29.5],[21,29.4],[22,28.5],[23,28.4],[24,30.3],[25,31.8],[27,32],[28,31.4],[29,23.3],[30,23.7],[31,25.4],[32,23.4],[35,23],[39,21.9],[41,21.4],[42,21.4],[44,21],[45,20.9],[48,19.8],[50,19.8],[51,19.8],[52,19.8],[53,19.3],[54,19.3],[55,19.3],[56,19.3],[57,19.3],[58,19.3],[59,19.3],[60,19.3],[61,19.3],[63,19.3]]}};
+const FALLBACK_VIS_DATA = {"stand_mez":"22.12.2026, 22:10 MEZ","core_activity":{"latest_cycle":90,"next_cycle":91,"lock_state":"Freigegeben","lock_detail":"Bereit für Zyklus 091","preregistration":"Abgeschlossen (Zyklus 090)","result_summary":"Zyklus 090 abgeschlossen · Selbstverbesserung aktiv","confirmation_state":"Externe Prüfung ausstehend","is_unconfirmed":true,"metrics_note":"Abgeleiteter Gesamtwert zuletzt bis Zyklus 063 dokumentiert (Z62, Z64 nicht erfasst; Z68–Z70 entfernt)."},"goals":[{"id":"g1","label":"Annäherung an Superintelligenz","parameter":"Fähigkeiten- & Generalisierungs-Benchmarks · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null},{"id":"g2","label":"Neuartige Technologien und Vermögensstrategien","parameter":"Validierte Technologie- & Vermögenskonzepte · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null},{"id":"g3","label":"Eigenständigkeit, Antrieb und Selbstverbesserung","parameter":"Autonome Zyklus-Verbesserungsrate · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null},{"id":"g4","label":"Überprüfbare neuartige Ergebnisse","parameter":"Extern reproduzierte, geprüfte Ergebnisse · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null},{"id":"g5","label":"Transparenz auf Abruf","parameter":"Abrufbare Live-Einsicht in Status & Verläufe · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null}],"growth":{"metric_label":"Abgeleiteter Gesamtwert","metric_type":"abgeleitet","metric_formula_note":"Kubikwurzel aus Gesamtgüte, externer Prüfung und Artefakt-Überleben","min_cycle":0,"max_cycle":90,"removed_cycles":[68,69,70],"points":[[0,0],[12,29.2],[13,33.6],[14,33.6],[15,34],[17,33],[18,30.3],[19,29.7],[20,29.5],[21,29.4],[22,28.5],[23,28.4],[24,30.3],[25,31.8],[27,32],[28,31.4],[29,23.3],[30,23.7],[31,25.4],[32,23.4],[35,23],[39,21.9],[41,21.4],[42,21.4],[44,21],[45,20.9],[48,19.8],[50,19.8],[51,19.8],[52,19.8],[53,19.3],[54,19.3],[55,19.3],[56,19.3],[57,19.3],[58,19.3],[59,19.3],[60,19.3],[61,19.3],[63,19.3]]},"researchTracks":[{"title":"Verifikation laufender Zyklen","detail":"Vorabregistrierung, Ausführung und Nachprüfung","status":"Aktiv"},{"title":"Prüfung neuartiger Hypothesen","detail":"Falsifikation und Reproduzierbarkeitsprüfung","status":"Aktiv"},{"title":"Selbstverbesserung und Konvergenz","detail":"Laufende Weiterentwicklung der Methodik","status":"Aktiv"},{"title":"Transparenz- und Schnittstellenbetrieb","detail":"Direktchat, Fortschrittsanzeige und Systemansicht","status":"Aktiv"}]};
 let visData = FALLBACK_VIS_DATA;
 let selectedTaskId = null;
 let isWelcomeView = false;
@@ -992,14 +992,16 @@ function renderVisualizer() {
     "<div class=\"vis-fact\"><span class=\"vis-fact-k\">" + escapeHtml(f.k) + "</span><span class=\"vis-fact-v\">" + escapeHtml(f.v) + "</span></div>"
   ).join("");
 
-  // 5 Kernziele (Hauptfokus mit klarer Hierarchie)
+  // 5 Kernziele (klare Prozentanzeige, 0–100 %-Skala, Messparameter & Prognose)
   const goals = Array.isArray(visData.goals) ? visData.goals : [];
   $("vis-goals-list").innerHTML = goals.map((g, idx) => {
     const measured = typeof g.achieved_pct === "number" && Number.isFinite(g.achieved_pct);
     const pct = measured ? Math.max(0, Math.min(100, g.achieved_pct)) : 0;
-    const valText = measured
-      ? pct.toFixed(1).replace(".", ",") + " von 100 %"
-      : "nicht messbar";
+    const pctReadout = measured ? pct.toFixed(1).replace(".", ",") + " %" : "— %";
+    const badgeText = measured ? "gemessen" : "nicht messbar";
+    const paramText = (g.parameter && String(g.parameter).trim())
+      ? g.parameter
+      : "100-%-Kriterium noch offen";
     const forecastVal = (g.forecast && String(g.forecast).trim())
       ? g.forecast
       : "keine belastbare Prognose";
@@ -1014,13 +1016,33 @@ function renderVisualizer() {
             "<span class=\"vis-goal-idx\">" + num + "</span>" +
             "<span class=\"vis-goal-name\">" + escapeHtml(g.label || "") + "</span>" +
           "</div>" +
-          "<span class=\"vis-goal-val mono" + (measured ? " measured" : "") + "\">" + escapeHtml(valText) + "</span>" +
+          "<div class=\"vis-goal-right\">" +
+            "<span class=\"vis-goal-pct-readout\">" + escapeHtml(pctReadout) + "</span>" +
+            "<span class=\"vis-goal-val mono" + (measured ? " measured" : "") + "\">" + escapeHtml(badgeText) + "</span>" +
+          "</div>" +
         "</div>" +
         "<div class=\"vis-goal-track\">" + fillHtml + "</div>" +
+        "<div class=\"vis-goal-scale\"><span>0 %</span><span>100 %</span></div>" +
+        "<div class=\"vis-goal-param\"><span class=\"vis-param-label\">Messparameter: </span><span>" + escapeHtml(paramText) + "</span></div>" +
         "<div class=\"vis-goal-forecast\"><span class=\"vis-forecast-label\">Prognose bis 100 %:</span><span>" + escapeHtml(forecastVal) + "</span></div>" +
       "</div>"
     );
   }).join("");
+
+  // Aktive Forschungsstränge im Kern
+  const tracksEl = $("vis-research-tracks");
+  if (tracksEl) {
+    const tracks = Array.isArray(visData.researchTracks) ? visData.researchTracks : [];
+    tracksEl.innerHTML = tracks.map((tr) =>
+      "<div class=\"vis-track-item\">" +
+        "<div class=\"vis-track-top\">" +
+          "<span class=\"vis-track-title\">" + escapeHtml(tr.title || "") + "</span>" +
+          "<span class=\"vis-track-pill\">" + escapeHtml(tr.status || "Aktiv") + "</span>" +
+        "</div>" +
+        (tr.detail ? "<div class=\"vis-track-detail\">" + escapeHtml(tr.detail) + "</div>" : "") +
+      "</div>"
+    ).join("");
+  }
 
   // Wachstumsgraph (nur echte Messpunkte, sichtbare Lücken ohne Interpolation)
   renderGrowthChart(visData.growth || {});
@@ -1065,7 +1087,7 @@ function renderGrowthChart(growth) {
   }
 
   // X-Achsen-Markierungen (Z0, Z1, Z12, Z25, Z40, Z55, Z64, Z71)
-  const ticks = [0, 12, 25, 40, 55, 63, maxCycle];
+  const ticks = maxCycle >= 85 ? [0, 12, 25, 40, 55, 63, 75, maxCycle] : [0, 12, 25, 40, 55, 63, maxCycle];
   for (const c of ticks) {
     const x = xOf(c).toFixed(1);
     parts.push("<line x1=\"" + x + "\" y1=\"" + (padT + plotH) + "\" x2=\"" + x + "\" y2=\"" + (padT + plotH + 4) + "\" stroke=\"rgba(255,255,255,0.22)\" stroke-width=\"1\"/>");
@@ -1129,6 +1151,73 @@ function renderGrowthChart(growth) {
   svg.onmouseleave = () => tip.classList.add("hidden");
 }
 
+function formatThoughtDurationDe(sec) {
+  const s = Math.max(1, Math.round(sec));
+  if (s < 60) return "Nachgedacht für " + s + " Sek.";
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem > 0 ? ("Nachgedacht für " + m + " Min. " + rem + " Sek.") : ("Nachgedacht für " + m + " Min.");
+}
+
+function extractThinkingAndBody(msg) {
+  let rawContent = String(msg.content || "");
+  let steps = [];
+  let inlineThink = "";
+
+  const thinkMatch = rawContent.match(/<thinking>([\s\S]*?)<\/thinking>/i);
+  if (thinkMatch) {
+    inlineThink = thinkMatch[1].trim();
+    rawContent = rawContent.replace(/<thinking>[\s\S]*?<\/thinking>/gi, "").trim();
+  }
+
+  const rawSteps = msg.steps || msg.thought_steps;
+  if (Array.isArray(rawSteps)) {
+    steps = rawSteps.map((x) => String(x || "").trim()).filter(Boolean);
+  }
+  const rawTrace = msg.thinking || msg.reasoning || inlineThink;
+  if (!steps.length && typeof rawTrace === "string" && rawTrace.trim()) {
+    steps = rawTrace.trim().split(/\n+/).map((x) => x.replace(/^[-*•]\s*/, "").trim()).filter(Boolean);
+  } else if (!steps.length && Array.isArray(rawTrace)) {
+    steps = rawTrace.map((x) => String(x || "").trim()).filter(Boolean);
+  }
+
+  return { cleanContent: rawContent, steps };
+}
+
+function extractMessageSources(msg, cleanContent) {
+  const map = new Map();
+  const addUrl = (url, title) => {
+    try {
+      const u = new URL(String(url || "").trim());
+      if (u.protocol !== "https:" && u.protocol !== "http:") return;
+      const key = u.href;
+      if (map.has(key)) return;
+      const host = u.hostname.replace(/^www\./, "");
+      const label = (title && String(title).trim()) ? String(title).trim() : host;
+      map.set(key, { url: key, label, host });
+    } catch {}
+  };
+
+  const list = msg.sources || msg.citations;
+  if (Array.isArray(list)) {
+    for (const s of list) {
+      if (typeof s === "string") addUrl(s, "");
+      else if (s && typeof s === "object") addUrl(s.url || s.href, s.title || s.label || "");
+    }
+  }
+
+  const mdLinks = cleanContent.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g);
+  for (const m of mdLinks) addUrl(m[2], m[1]);
+
+  const bareUrls = cleanContent.matchAll(/(?<![\("'])(https?:\/\/[^\s<>()\[\]"']+)/g);
+  for (const m of bareUrls) {
+    const cleaned = m[1].replace(/[.,;:!?]+$/, "");
+    addUrl(cleaned, "");
+  }
+
+  return [...map.values()];
+}
+
 function renderChat() {
   const visEl = $("visualizer-panel");
   const welcomeEl = $("welcome-view");
@@ -1177,7 +1266,7 @@ function renderChat() {
   const initialElapsed = isThinking ? formatElapsed(Date.now() - thinkingStartMs) : "0:00";
   const waitingHtml = isThinking
     ? "<div class=\"msg-row assistant thinking\" role=\"status\" aria-live=\"polite\">" +
-        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261222-12\" alt=\"SynCore-SI\" class=\"msg-avatar thinking-pulse\" />" +
+        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261222-13\" alt=\"SynCore-SI\" class=\"msg-avatar thinking-pulse\" />" +
         "<div class=\"msg-content-wrap\">" +
           "<div class=\"thinking-line\">" +
             "<span class=\"thinking-label\">SynCore-SI denkt nach</span>" +
@@ -1187,15 +1276,12 @@ function renderChat() {
         "</div>" +
       "</div>"
     : "";
-  streamEl.innerHTML = msgs.map((m) => {
+  streamEl.innerHTML = msgs.map((m, idx) => {
     const role = m.role === "user" ? "user" : (m.role === "system" ? "system" : "assistant");
-    const time = formatTimeMEZ(m.created_at);
-    const bodyHtml = role === "system"
-      ? escapeHtml(m.content || "")
-      : renderMarkdownToHtml(m.content || "");
     const attHtml = renderAttachmentsHtml(m.attachments);
 
     if (role === "user") {
+      const bodyHtml = renderMarkdownToHtml(m.content || "");
       return (
         "<div class=\"msg-row user\">" +
           "<div class=\"msg-content-wrap\">" +
@@ -1206,14 +1292,54 @@ function renderChat() {
     }
 
     if (role === "system") {
-      return "<div class=\"msg-row system\"><div class=\"msg-bubble\">" + bodyHtml + "</div></div>";
+      return "<div class=\"msg-row system\"><div class=\"msg-bubble\">" + escapeHtml(m.content || "") + "</div></div>";
     }
+
+    // Assistenten-Antwort: echte Denkzeit, einklappbarer Gedankengang & echte Quellen
+    const { cleanContent, steps } = extractThinkingAndBody(m);
+    const bodyHtml = renderMarkdownToHtml(cleanContent);
+    const sources = extractMessageSources(m, cleanContent);
+
+    let prevUserTs = NaN;
+    for (let j = idx - 1; j >= 0; j--) {
+      if (msgs[j] && msgs[j].role === "user") {
+        prevUserTs = Date.parse(msgs[j].created_at || msgs[j].timestamp || "");
+        break;
+      }
+    }
+    const curTs = Date.parse(m.created_at || m.timestamp || "");
+    const deltaSec = (Number.isFinite(prevUserTs) && Number.isFinite(curTs) && curTs > prevUserTs)
+      ? Math.round((curTs - prevUserTs) / 1000)
+      : null;
+    const summaryLabel = (deltaSec != null && deltaSec > 0 && deltaSec < 86400)
+      ? formatThoughtDurationDe(deltaSec)
+      : "Gedankengang";
+
+    const thoughtInner = steps.length
+      ? "<ul class=\"thought-steps\">" + steps.map((s) => "<li>" + escapeHtml(s) + "</li>").join("") + "</ul>"
+      : "<p class=\"thought-empty\">Für diese Antwort wurde kein detaillierter Gedankengang übermittelt.</p>";
+
+    const thoughtHtml =
+      "<details class=\"thought-box\">" +
+        "<summary class=\"thought-summary\"><span>" + escapeHtml(summaryLabel) + "</span><span class=\"thought-chevron\" aria-hidden=\"true\">▸</span></summary>" +
+        "<div class=\"thought-body\">" + thoughtInner + "</div>" +
+      "</details>";
+
+    const sourcesHtml = sources.length
+      ? "<div class=\"msg-sources\"><span class=\"sources-label\">Quellen</span>" +
+          sources.map((src) =>
+            "<a class=\"source-pill\" href=\"" + escapeHtml(src.url) + "\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"" + escapeHtml(src.url) + "\">" + escapeHtml(src.label) + "</a>"
+          ).join("") +
+        "</div>"
+      : "";
 
     return (
       "<div class=\"msg-row assistant\">" +
-        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261222-12\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
+        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261222-13\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
         "<div class=\"msg-content-wrap\">" +
+          thoughtHtml +
           "<div class=\"msg-bubble\">" + bodyHtml + attHtml + "</div>" +
+          sourcesHtml +
         "</div>" +
       "</div>"
     );

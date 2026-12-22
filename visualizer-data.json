@@ -1,44 +1,49 @@
 {
-  "stand_mez": "22.12.2026, 03:47 MEZ",
+  "stand_mez": "22.12.2026, 22:10 MEZ",
   "core_activity": {
-    "latest_cycle": 71,
-    "next_cycle": 72,
+    "latest_cycle": 90,
+    "next_cycle": 91,
     "lock_state": "Freigegeben",
-    "lock_detail": "Bereit für Zyklus 072",
-    "preregistration": "Abgeschlossen (Zyklus 071)",
-    "result_summary": "1 offen · 11 verworfen",
+    "lock_detail": "Bereit für Zyklus 091",
+    "preregistration": "Abgeschlossen (Zyklus 090)",
+    "result_summary": "Zyklus 090 abgeschlossen · Selbstverbesserung aktiv",
     "confirmation_state": "Externe Prüfung ausstehend",
     "is_unconfirmed": true,
-    "metrics_note": "Abgeleiteter Gesamtwert zuletzt bis Zyklus 063 dokumentiert (Z62, Z64 und Z68–Z70 entfernt)."
+    "metrics_note": "Abgeleiteter Gesamtwert zuletzt bis Zyklus 063 dokumentiert (Z62, Z64 nicht erfasst; Z68–Z70 entfernt)."
   },
   "goals": [
     {
       "id": "g1",
       "label": "Annäherung an Superintelligenz",
+      "parameter": "Fähigkeiten- & Generalisierungs-Benchmarks · 100-%-Schwelle noch offen",
       "achieved_pct": null,
       "forecast": null
     },
     {
       "id": "g2",
       "label": "Neuartige Technologien und Vermögensstrategien",
+      "parameter": "Validierte Technologie- & Vermögenskonzepte · 100-%-Schwelle noch offen",
       "achieved_pct": null,
       "forecast": null
     },
     {
       "id": "g3",
       "label": "Eigenständigkeit, Antrieb und Selbstverbesserung",
+      "parameter": "Autonome Zyklus-Verbesserungsrate · 100-%-Schwelle noch offen",
       "achieved_pct": null,
       "forecast": null
     },
     {
       "id": "g4",
       "label": "Überprüfbare neuartige Ergebnisse",
+      "parameter": "Extern reproduzierte, geprüfte Ergebnisse · 100-%-Schwelle noch offen",
       "achieved_pct": null,
       "forecast": null
     },
     {
       "id": "g5",
       "label": "Transparenz auf Abruf",
+      "parameter": "Abrufbare Live-Einsicht in Status & Verläufe · 100-%-Schwelle noch offen",
       "achieved_pct": null,
       "forecast": null
     }
@@ -48,7 +53,7 @@
     "metric_type": "abgeleitet",
     "metric_formula_note": "Kubikwurzel aus Gesamtgüte, externer Prüfung und Artefakt-Überleben",
     "min_cycle": 0,
-    "max_cycle": 71,
+    "max_cycle": 90,
     "removed_cycles": [
       68,
       69,
@@ -216,5 +221,27 @@
         19.3
       ]
     ]
-  }
+  },
+  "researchTracks": [
+    {
+      "title": "Verifikation laufender Zyklen",
+      "detail": "Vorabregistrierung, Ausführung und Nachprüfung",
+      "status": "Aktiv"
+    },
+    {
+      "title": "Prüfung neuartiger Hypothesen",
+      "detail": "Falsifikation und Reproduzierbarkeitsprüfung",
+      "status": "Aktiv"
+    },
+    {
+      "title": "Selbstverbesserung und Konvergenz",
+      "detail": "Laufende Weiterentwicklung der Methodik",
+      "status": "Aktiv"
+    },
+    {
+      "title": "Transparenz- und Schnittstellenbetrieb",
+      "detail": "Direktchat, Fortschrittsanzeige und Systemansicht",
+      "status": "Aktiv"
+    }
+  ]
 }
