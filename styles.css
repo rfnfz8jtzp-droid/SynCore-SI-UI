@@ -798,6 +798,207 @@ html, body {
   width: 100%;
   height: 340px;
   background: radial-gradient(circle at 50% 50%, rgba(124, 140, 255, 0.08), transparent 70%);
+}
+
+.scene3d-tooltip {
+  position: absolute;
+  pointer-events: none;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: rgba(11, 13, 18, 0.92);
+  font-size: 12px;
+  max-width: 220px;
+  z-index: 5;
+}
+
+.swarm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.swarm-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.legend-dot.running { background: #e5e7eb; }
+.legend-dot.amber { background: var(--amber); }
+.legend-dot.verified { background: var(--green); }
+.legend-dot.killed { background: var(--red); }
+
+.lightbox-inner { position: relative; max-width: 92vw; max-height: 90vh; }
+.lightbox-inner img { max-width: 92vw; max-height: 86vh; border-radius: 12px; display: block; }
+.lightbox-close { position: absolute; top: -12px; right: -12px; background: var(--bg-elevated); border: 1px solid var(--border-strong); color: var(--text); }
+
+/* Zugangssperre */
+.access-gate {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at 50% 0%, rgba(124, 140, 255, 0.12), transparent 50%), rgba(11, 13, 18, 0.96);
+  backdrop-filter: blur(18px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 80;
+}
+
+.gate-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 28px 24px;
+  border-radius: 20px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6);
+}
+
+.gate-logo {
+  font-size: 24px;
+  color: var(--accent);
+  text-align: center;
+}
+
+.gate-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.gate-sub {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.45;
+}
+
+.field-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.text-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: #0c0f16;
+  color: var(--text);
+  font-size: 13.5px;
+  outline: none;
+}
+.text-input:focus { border-color: rgba(124, 140, 255, 0.6); }
+
+.password-field {
+  display: flex;
+  gap: 6px;
+}
+.password-field .text-input { flex: 1 1 auto; }
+
+.pw-toggle-btn {
+  height: 40px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.pw-toggle-btn:hover { color: var(--text); background: var(--bg-hover); }
+
+.gate-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+  margin: 4px 0;
+  cursor: pointer;
+}
+
+.gate-error {
+  min-height: 18px;
+  font-size: 12.5px;
+  color: var(--red);
+}
+
+.gate-primary, .btn-primary {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: var(--accent);
+  color: #0b0d12;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gate-primary:hover, .btn-primary:hover { filter: brightness(1.08); }
+.gate-primary:disabled { opacity: 0.5; cursor: wait; }
+
+.gate-secondary, .btn-ghost {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.gate-secondary:hover, .btn-ghost:hover { color: var(--text); background: var(--bg-hover); }
+
+/* Benachrichtigungen */
+.toast-container {
+  position: fixed;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 95;
+  pointer-events: none;
+}
+
+.toast {
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(18, 22, 32, 0.94);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* Mobilansicht */
+@media (max-width: 640px) {
+  .top-bar { padding: 8px 10px; gap: 8px; }
+  .btn-label { display: none; }
+  .icon-pill-btn { padding: 0 10px; }
+  .active-task-title { max-width: 170px; font-size: 13.5px; }
+  .progress-phase { display: none; }
+  .conn-pill { padding: 0 8px; font-size: 11.5px; }
+  .chat-main { padding: 16px 12px 20px; }
+  .composer-shell { padding: 8px 10px max(12px, env(safe-area-inset-bottom)); }
+  .msg-row.user .msg-bubble { max-width: 90%; }
+}
+
 
 /* 3D-Kernsymbol-Schaltfläche in der Kopfzeile */
 .core-pill-btn {
