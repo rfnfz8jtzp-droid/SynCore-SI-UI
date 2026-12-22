@@ -943,8 +943,7 @@ function renderMenu() {
         "<button type=\"button\" class=\"sidebar-chat-delete\" data-delete-task-id=\"" + tid + "\" title=\"Chat löschen\" aria-label=\"Chat löschen\">" + trashSvg + "</button>" +
       "</div>"
     );
-  }).join("") + waitingHtml;
-  syncThinkingTimer(thinkingStartMs);
+  }).join("");
 }
 
 function ensureTopbarCore3D() {
@@ -1218,7 +1217,8 @@ function renderChat() {
         "</div>" +
       "</div>"
     );
-  }).join("");
+  }).join("") + waitingHtml;
+  syncThinkingTimer(thinkingStartMs);
 
   if (window.renderMathInElement) {
     try {
