@@ -1,7 +1,7 @@
-import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-5";
+import { SwarmScene3D, SyntheticCoreSymbol3D, classifyTaskVisual } from "./scene3d.js?v=20261222-5";
+import { renderGoalVisualizer } from "./visualizer.js?v=20261222-5";
 
 const DEFAULT_WORKER_URL = "https://syncore-si-bridge.z7cdpfm487.workers.dev";
-const VIS_DATA_URL = "./visualizer-data.json?v=20261222-5";
 const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024;
 const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
@@ -16,10 +16,8 @@ const $ = (id) => document.getElementById(id);
 
 let settings = loadSettings();
 let state = null;
-let visData = null;
 let selectedTaskId = null;
 let isWelcomeView = false;
-let visualizerOpen = false;
 let menuOpen = false;
 let pendingAttachments = [];
 let lastEtag = null;
@@ -27,8 +25,8 @@ let pollTimer = null;
 let demoSimTimer = null;
 let scene3d = null;
 let welcomeOrb = null;
-let topbarCore3d = null;
-let visCore3d = null;
+let vizCoreSymbol = null;
+const vizUiState = { expanded: true, openCriteria: new Set(), chartFilter: "all" };
 let forceScrollNextRender = true;
 let dragDepth = 0;
 
@@ -114,32 +112,6 @@ function closeMenu() {
 function toggleMenu() {
   if (menuOpen) closeMenu();
   else openMenu();
-}
-
-function openVisualizer() {
-  closeMenu();
-  visualizerOpen = true;
-  $("btn-visualizer-toggle").classList.add("active");
-  $("btn-visualizer-toggle").setAttribute("aria-expanded", "true");
-  renderAll();
-  ensureVisCore3D();
-  requestAnimationFrame(() => {
-    if (visCore3d) visCore3d.resize();
-    const main = $("chat-main");
-    if (main) main.scrollTop = 0;
-  });
-}
-
-function closeVisualizer() {
-  visualizerOpen = false;
-  $("btn-visualizer-toggle").classList.remove("active");
-  $("btn-visualizer-toggle").setAttribute("aria-expanded", "false");
-  renderAll();
-}
-
-function toggleVisualizer() {
-  if (visualizerOpen) closeVisualizer();
-  else openVisualizer();
 }
 
 function closeAllModals() {
@@ -230,7 +202,7 @@ function createDemoState() {
   const now = Date.now();
   const iso = (offsetSec) => new Date(now - offsetSec * 1000).toISOString();
   return {
-    telemetry: {},
+    telemetry: { cycle: 67 },
     tasks: [
       {
         id: "vorschau_1",
@@ -262,7 +234,7 @@ function createDemoState() {
     messages: {
       vorschau_1: [
         { id: "m1", role: "user", kind: "message", content: "Bitte den aktuellen Kernlauf prüfen.", attachments: [], created_at: iso(410) },
-        { id: "m2", role: "assistant", agent: "SynCore-Orchestrator", kind: "reply", content: "Lokale Vorschau aktiv. Es besteht keine Verbindung zum Server. Über das Menü lassen sich parallele Aufgaben wechseln oder die Visualisierung direkt im Fenster öffnen.", attachments: [], created_at: iso(395) }
+        { id: "m2", role: "assistant", agent: "SynCore-Orchestrator", kind: "reply", content: "Lokale Vorschau aktiv. Es besteht keine Verbindung zum Server. Über das Menü lassen sich parallele Aufgaben wechseln oder neue starten.", attachments: [], created_at: iso(395) }
       ],
       vorschau_2: [
         { id: "m3", role: "user", kind: "message", content: "Messdaten des Vergleichslaufs zusammenfassen.", attachments: [], created_at: iso(1790) },
@@ -338,24 +310,19 @@ function formatTimeMEZ(isoStr) {
   }
 }
 
-// Einheitliche, widerspruchsfreie Statuslogik für Anzeige und Zähler
-function isTaskActive(task) {
-  if (!task) return false;
-  const s = String(task.status || "").toUpperCase();
-  return s === "RUNNING" || s === "RED_TEAM" || s === "IN_PROGRESS" || s === "ACTIVE" || s === "QUEUED" || s === "PENDING";
+function statusLabelDe(task) {
+  const s = (task && task.status) || "";
+  if (s === "RUNNING") return "Läuft";
+  if (s === "RED_TEAM") return "Prüfung";
+  if (s === "VERIFIED_ADVANCE") return "Abgeschlossen";
+  if (s === "COOLDOWN") return "Pausiert";
+  if (s === "REJECT_PRUNE") return "Beendet";
+  if (s === "QUEUED") return "Wartet";
+  return "Aktiv";
 }
 
-function statusLabelDe(task) {
-  if (!task) return "Bereit";
-  const s = String(task.status || "").toUpperCase();
-  if (s === "RUNNING" || s === "IN_PROGRESS" || s === "ACTIVE") return "Läuft";
-  if (s === "RED_TEAM") return "Prüfung";
-  if (s === "QUEUED" || s === "PENDING") return "Wartet";
-  if (s === "VERIFIED_ADVANCE" || s === "COMPLETED" || s === "DONE" || s === "FINISHED" || s === "SUCCESS") return "Abgeschlossen";
-  if (s === "COOLDOWN" || s === "PAUSED") return "Pausiert";
-  if (s === "REJECT_PRUNE" || s === "KILLED" || s === "CANCELLED" || s === "FAILED" || s === "ERROR") return "Beendet";
-  if (Number(task.progress_pct) >= 100) return "Abgeschlossen";
-  return "Bereit";
+function isTaskRunning(task) {
+  return task && (task.status === "RUNNING" || task.status === "RED_TEAM");
 }
 
 function toast(msg) {
@@ -401,17 +368,6 @@ function mediaUrlWithToken(att) {
     return full + (full.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(settings.token);
   }
   return full;
-}
-
-async function loadVisualizerData() {
-  try {
-    const res = await fetch(VIS_DATA_URL, { cache: "no-cache" });
-    if (!res.ok) return;
-    visData = await res.json();
-    if (visualizerOpen) renderVisualizer();
-  } catch (err) {
-    console.warn("Visualisierungsdaten nicht geladen:", err);
-  }
 }
 
 async function apiFetch(path, options = {}) {
@@ -460,7 +416,7 @@ async function pollLiveState() {
   } finally {
     clearTimeout(pollTimer);
     if (settings.mode === "live" && isUnlocked()) {
-      const hasActive = (state && Array.isArray(state.tasks)) ? state.tasks.some(isTaskActive) : false;
+      const hasActive = (state && Array.isArray(state.tasks)) ? state.tasks.some(isTaskRunning) : false;
       const delay = hasActive ? settings.pollMs : Math.max(settings.pollMs * 4, 12000);
       pollTimer = setTimeout(pollLiveState, delay);
     }
@@ -654,9 +610,6 @@ async function uploadChunkedKV(file, item) {
 
 async function spawnNewTask({ title, prompt, attachments = [] }) {
   isWelcomeView = false;
-  visualizerOpen = false;
-  $("btn-visualizer-toggle").classList.remove("active");
-  $("btn-visualizer-toggle").setAttribute("aria-expanded", "false");
   forceScrollNextRender = true;
   if (settings.mode === "live") {
     const res = await apiFetch("/api/tasks", {
@@ -702,9 +655,6 @@ async function spawnNewTask({ title, prompt, attachments = [] }) {
 }
 
 async function sendTaskMessage(taskId, content, kind = "message", attachments = []) {
-  visualizerOpen = false;
-  $("btn-visualizer-toggle").classList.remove("active");
-  $("btn-visualizer-toggle").setAttribute("aria-expanded", "false");
   forceScrollNextRender = true;
   if (settings.mode === "live") {
     await apiFetch("/api/tasks/" + encodeURIComponent(taskId) + "/message", {
@@ -798,18 +748,18 @@ function renderAttachmentsHtml(attachments) {
 
 function renderTopBar() {
   const tasks = sortedTasks();
-  const activeCount = tasks.filter(isTaskActive).length;
+  const runningCount = tasks.filter(isTaskRunning).length;
   const badge = $("menu-active-badge");
-  if (activeCount > 0) {
-    badge.textContent = String(activeCount);
+  if (runningCount > 0) {
+    badge.textContent = String(runningCount);
     badge.classList.remove("hidden");
   } else {
     badge.classList.add("hidden");
   }
 
   const parallelPill = $("btn-parallel-pill");
-  if (activeCount > 1) {
-    parallelPill.textContent = activeCount + " aktiv";
+  if (runningCount > 1) {
+    parallelPill.textContent = runningCount + " aktiv";
     parallelPill.classList.remove("hidden");
   } else {
     parallelPill.classList.add("hidden");
@@ -832,7 +782,7 @@ function renderTopBar() {
 
   if (!task) {
     dot.className = "status-dot idle";
-    titleEl.textContent = visualizerOpen ? "Visualisierung" : "Neue Aufgabe";
+    titleEl.textContent = "Neue Aufgabe";
     progWrap.classList.add("hidden");
     $("composer-input").placeholder = "Neue Aufgabe beschreiben…";
     return;
@@ -852,8 +802,8 @@ function renderTopBar() {
 
 function renderMenu() {
   const tasks = sortedTasks();
-  const activeCount = tasks.filter(isTaskActive).length;
-  $("menu-tasks-summary").textContent = activeCount + " aktiv · " + tasks.length + " gesamt";
+  const runningCount = tasks.filter(isTaskRunning).length;
+  $("menu-tasks-summary").textContent = runningCount + " aktiv · " + tasks.length + " gesamt";
 
   const listEl = $("menu-tasks-list");
   if (!tasks.length) {
@@ -862,7 +812,7 @@ function renderMenu() {
     listEl.innerHTML = tasks.map((t) => {
       const vis = classifyTaskVisual(t);
       const pct = Math.max(0, Math.min(100, Math.round(Number(t.progress_pct) || 0)));
-      const activeCls = (!isWelcomeView && !visualizerOpen && t.id === selectedTaskId) ? " active" : "";
+      const activeCls = (!isWelcomeView && t.id === selectedTaskId) ? " active" : "";
       return (
         "<button type=\"button\" class=\"menu-task-item" + activeCls + "\" data-task-id=\"" + escapeHtml(t.id) + "\">" +
           "<div class=\"menu-task-row\">" +
@@ -878,9 +828,9 @@ function renderMenu() {
 
   const activeTask = getSelectedTask();
   const ctrlSection = $("menu-active-controls");
-  if (activeTask && (isTaskActive(activeTask) || String(activeTask.status || "").toUpperCase() === "COOLDOWN")) {
+  if (activeTask && (isTaskRunning(activeTask) || activeTask.status === "COOLDOWN")) {
     ctrlSection.classList.remove("hidden");
-    const paused = String(activeTask.status || "").toUpperCase() === "COOLDOWN";
+    const paused = activeTask.status === "COOLDOWN";
     $("btn-ctrl-pause").classList.toggle("hidden", paused);
     $("btn-ctrl-resume").classList.toggle("hidden", !paused);
   } else {
@@ -888,196 +838,41 @@ function renderMenu() {
   }
 }
 
-function ensureTopbarCore3D() {
-  if (topbarCore3d) return;
-  const el = $("topbar-core-3d");
-  if (el) topbarCore3d = new SyntheticCore3D(el, { size: 26, compact: true });
-}
-
-function ensureVisCore3D() {
-  if (visCore3d) return;
-  const el = $("vis-core-3d");
-  if (el) visCore3d = new SyntheticCore3D(el, { size: 168, compact: false });
-}
-
 function ensureWelcomeOrb() {
   if (welcomeOrb) return;
   const container = $("welcome-orb");
   if (container) {
-    welcomeOrb = new SyntheticCore3D(container, { size: 144, compact: false });
+    welcomeOrb = new SyntheticCoreSymbol3D(container, { size: 112 });
+  }
+}
+
+function ensureVizSymbol() {
+  if (vizCoreSymbol) return;
+  const container = $("viz-core-symbol");
+  if (container) {
+    vizCoreSymbol = new SyntheticCoreSymbol3D(container, { size: 48 });
   }
 }
 
 function renderVisualizer() {
-  if (!visData) return;
-
-  $("vis-stand").textContent = "Stand: " + (visData.stand_mez || "—");
-
-  const core = visData.core_activity || {};
-  $("vis-cycle-num").textContent = "Zyklus " + String(core.latest_cycle != null ? core.latest_cycle : "—").padStart(3, "0");
-  const pill = $("vis-confirm-pill");
-  pill.textContent = core.confirmation_state || "Unbestätigt";
-  pill.classList.toggle("warn", Boolean(core.is_unconfirmed));
-
-  const facts = [
-    { k: "Sperrzustand", v: (core.lock_state || "—") + (core.lock_detail ? " · " + core.lock_detail : "") },
-    { k: "Vorabregistrierung", v: core.preregistration || "—" },
-    { k: "Ergebnis (Zyklus " + String(core.latest_cycle || "—").padStart(3, "0") + ")", v: core.result_summary || "—" },
-    { k: "Kennzahlenstand", v: core.metrics_note || "—" }
-  ];
-  $("vis-core-facts").innerHTML = facts.map((f) =>
-    "<div class=\"vis-fact\"><span class=\"vis-fact-k\">" + escapeHtml(f.k) + "</span><span class=\"vis-fact-v\">" + escapeHtml(f.v) + "</span></div>"
-  ).join("");
-
-  // 5 Kernziele
-  const goals = Array.isArray(visData.goals) ? visData.goals : [];
-  $("vis-goals-list").innerHTML = goals.map((g) => {
-    const measured = typeof g.achieved_pct === "number" && Number.isFinite(g.achieved_pct);
-    const pct = measured ? Math.max(0, Math.min(100, g.achieved_pct)) : 0;
-    const valText = measured
-      ? pct.toFixed(1).replace(".", ",") + " von 100 %"
-      : "nicht messbar";
-    const forecastText = (g.forecast && String(g.forecast).trim())
-      ? "Prognose: " + g.forecast
-      : "Prognose: keine belastbare Prognose";
-    const fillHtml = measured
-      ? "<div class=\"vis-goal-fill\" style=\"width:" + pct + "%\"></div>"
-      : "<div class=\"vis-goal-fill unmeasured\"></div>";
-    return (
-      "<div class=\"vis-goal-row\">" +
-        "<div class=\"vis-goal-top\">" +
-          "<span class=\"vis-goal-name\">" + escapeHtml(g.label || "") + "</span>" +
-          "<span class=\"vis-goal-val mono" + (measured ? " measured" : "") + "\">" + escapeHtml(valText) + "</span>" +
-        "</div>" +
-        "<div class=\"vis-goal-track\">" + fillHtml + "</div>" +
-        "<div class=\"vis-goal-forecast\">" + escapeHtml(forecastText) + "</div>" +
-      "</div>"
-    );
-  }).join("");
-
-  // Wachstumsgraph (nur echte Messpunkte, sichtbare Lücken ohne Interpolation)
-  renderGrowthChart(visData.growth || {});
-}
-
-function renderGrowthChart(growth) {
-  const svg = $("vis-growth-svg");
-  if (!svg) return;
-  const points = Array.isArray(growth.points) ? growth.points : [];
-  const maxCycle = Number(growth.max_cycle) || 71;
-  const removed = Array.isArray(growth.removed_cycles) ? growth.removed_cycles : [];
-
-  $("vis-growth-title").textContent = (growth.metric_label || "Wachstumsverlauf") + " (Z0 bis Z" + maxCycle + ")";
-  $("vis-growth-badge").textContent = growth.metric_type || "abgeleitet";
-  $("vis-growth-sub").textContent = growth.metric_formula_note || "";
-
-  const W = 720, H = 210;
-  const padL = 42, padR = 18, padT = 16, padB = 30;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-  const maxY = 40;
-
-  const xOf = (c) => padL + (c / maxCycle) * plotW;
-  const yOf = (v) => padT + plotH - (Math.max(0, Math.min(maxY, v)) / maxY) * plotH;
-
-  let parts = [];
-
-  // Horizontale Hilfslinien (0 %, 10 %, 20 %, 30 %, 40 %)
-  for (const yv of [0, 10, 20, 30, 40]) {
-    const y = yOf(yv).toFixed(1);
-    parts.push("<line x1=\"" + padL + "\" y1=\"" + y + "\" x2=\"" + (W - padR) + "\" y2=\"" + y + "\" stroke=\"rgba(255,255,255,0.07)\" stroke-width=\"1\"/>");
-    parts.push("<text x=\"" + (padL - 8) + "\" y=\"" + (Number(y) + 3.5).toFixed(1) + "\" text-anchor=\"end\" fill=\"#8b95a9\" font-size=\"10\" font-family=\"JetBrains Mono, monospace\">" + yv + " %</text>");
-  }
-
-  // Entfernte / übersprungene Zyklen (68-70) schwach markieren, nicht als Messwert
-  if (removed.length) {
-    const rMin = Math.min(...removed);
-    const rMax = Math.max(...removed);
-    const rx1 = xOf(rMin - 0.5);
-    const rx2 = xOf(rMax + 0.5);
-    parts.push("<rect x=\"" + rx1.toFixed(1) + "\" y=\"" + padT + "\" width=\"" + Math.max(4, rx2 - rx1).toFixed(1) + "\" height=\"" + plotH + "\" fill=\"rgba(248,113,113,0.12)\" rx=\"3\"/>");
-  }
-
-  // X-Achsen-Markierungen (Z0, Z1, Z12, Z25, Z40, Z55, Z64, Z71)
-  const ticks = [0, 12, 25, 40, 55, 64, maxCycle];
-  for (const c of ticks) {
-    const x = xOf(c).toFixed(1);
-    parts.push("<line x1=\"" + x + "\" y1=\"" + (padT + plotH) + "\" x2=\"" + x + "\" y2=\"" + (padT + plotH + 4) + "\" stroke=\"rgba(255,255,255,0.22)\" stroke-width=\"1\"/>");
-    parts.push("<text x=\"" + x + "\" y=\"" + (H - 8) + "\" text-anchor=\"middle\" fill=\"" + (c === 0 || c === maxCycle ? "#eceff6" : "#8b95a9") + "\" font-size=\"10\" font-family=\"JetBrains Mono, monospace\">Z" + c + "</text>");
-  }
-
-  // Nur direkt aufeinanderfolgende geprüfte Zyklen verbinden (c2 === c1 + 1), Lücken bleiben offen!
-  const segments = [];
-  let cur = [];
-  for (const pt of points) {
-    if (!cur.length || pt[0] === cur[cur.length - 1][0] + 1) {
-      cur.push(pt);
-    } else {
-      segments.push(cur);
-      cur = [pt];
-    }
-  }
-  if (cur.length) segments.push(cur);
-
-  for (const seg of segments) {
-    if (seg.length >= 2) {
-      const d = seg.map((p, i) => (i === 0 ? "M" : "L") + xOf(p[0]).toFixed(1) + "," + yOf(p[1]).toFixed(1)).join(" ");
-      parts.push("<path d=\"" + d + "\" fill=\"none\" stroke=\"#7c8cff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>");
-    }
-  }
-
-  // Einzelne geprüfte Messpunkte
-  for (const [c, v] of points) {
-    const cx = xOf(c).toFixed(1);
-    const cy = yOf(v).toFixed(1);
-    const col = c === 0 ? "#94a3b8" : (c === 64 ? "#5eead4" : "#7c8cff");
-    parts.push("<circle class=\"vis-pt\" cx=\"" + cx + "\" cy=\"" + cy + "\" r=\"3.2\" fill=\"" + col + "\" stroke=\"#0b0d12\" stroke-width=\"1.2\" data-cycle=\"" + c + "\" data-val=\"" + v + "\"/>");
-  }
-
-  svg.innerHTML = parts.join("");
-
-  $("vis-growth-legend").innerHTML =
-    "<span>Ursprung: Z0 (0,0 % Systemstart)</span>" +
-    "<span>Geprüfte Werte: " + (points.length - 1) + " Zyklen (Z12–Z64 mit Lücken)</span>" +
-    "<span>Ohne Verbindung: Lücken ohne Wert (keine Interpolation)</span>" +
-    "<span>Rote Markierung: Z68–Z70 entfernt</span>";
-
-  const tip = $("vis-chart-tooltip");
-  svg.onmousemove = (ev) => {
-    const t = ev.target;
-    if (t && t.classList && t.classList.contains("vis-pt")) {
-      const c = t.getAttribute("data-cycle");
-      const v = Number(t.getAttribute("data-val")).toFixed(1).replace(".", ",");
-      const label = c === "0" ? "Zyklus 0 (Systemstart) · 0,0 %" : ("Zyklus " + c + " · " + v + " % (abgeleitet)");
-      tip.textContent = label;
-      const rect = svg.getBoundingClientRect();
-      const x = Math.min(Math.max(8, ev.clientX - rect.left - 60), Math.max(8, rect.width - 190));
-      const y = Math.max(4, ev.clientY - rect.top - 34);
-      tip.style.left = x + "px";
-      tip.style.top = y + "px";
-      tip.classList.remove("hidden");
-    } else {
-      tip.classList.add("hidden");
-    }
-  };
-  svg.onmouseleave = () => tip.classList.add("hidden");
+  const el = $("goal-visualizer");
+  if (!el) return;
+  renderGoalVisualizer(el, {
+    state,
+    mode: settings.mode,
+    unlocked: isUnlocked(),
+    uiState: vizUiState
+  });
+  ensureVizSymbol();
+  const topBtn = $("btn-viz-toggle");
+  if (topBtn) topBtn.setAttribute("aria-expanded", vizUiState.expanded ? "true" : "false");
 }
 
 function renderChat() {
-  const visEl = $("visualizer-panel");
+  const task = getSelectedTask();
   const welcomeEl = $("welcome-view");
   const streamEl = $("chat-stream");
   const mainEl = $("chat-main");
-
-  if (visualizerOpen) {
-    visEl.classList.remove("hidden");
-    welcomeEl.classList.add("hidden");
-    streamEl.classList.add("hidden");
-    renderVisualizer();
-    return;
-  }
-
-  visEl.classList.add("hidden");
-  const task = getSelectedTask();
 
   if (!task) {
     welcomeEl.classList.remove("hidden");
@@ -1162,6 +957,7 @@ function updateSendButtonState() {
 
 function renderAll() {
   renderTopBar();
+  renderVisualizer();
   renderChat();
   if (menuOpen) renderMenu();
   if (scene3d && state && Array.isArray(state.tasks)) {
@@ -1202,7 +998,6 @@ function openSwarmModal() {
     scene3d = new SwarmScene3D($("scene3d-container"), $("scene3d-tooltip"), {
       onSelectTask: (id) => {
         isWelcomeView = false;
-        visualizerOpen = false;
         selectedTaskId = id;
         forceScrollNextRender = true;
         $("swarm-modal").classList.add("hidden");
@@ -1218,9 +1013,6 @@ function openSwarmModal() {
 
 function startNewTaskView() {
   closeMenu();
-  visualizerOpen = false;
-  $("btn-visualizer-toggle").classList.remove("active");
-  $("btn-visualizer-toggle").setAttribute("aria-expanded", "false");
   isWelcomeView = true;
   selectedTaskId = null;
   renderAll();
@@ -1233,9 +1025,6 @@ function wireEvents() {
   $("menu-backdrop").addEventListener("click", closeMenu);
   $("btn-quick-new").addEventListener("click", startNewTaskView);
   $("menu-new-task").addEventListener("click", startNewTaskView);
-  $("btn-visualizer-toggle").addEventListener("click", toggleVisualizer);
-  $("menu-visualizer").addEventListener("click", openVisualizer);
-  $("btn-vis-close").addEventListener("click", closeVisualizer);
 
   $("menu-upload").addEventListener("click", () => {
     closeMenu();
@@ -1252,9 +1041,6 @@ function wireEvents() {
     if (!btn) return;
     selectedTaskId = btn.getAttribute("data-task-id");
     isWelcomeView = false;
-    visualizerOpen = false;
-    $("btn-visualizer-toggle").classList.remove("active");
-    $("btn-visualizer-toggle").setAttribute("aria-expanded", "false");
     forceScrollNextRender = true;
     closeMenu();
     renderAll();
@@ -1273,7 +1059,57 @@ function wireEvents() {
     if (t) { closeMenu(); controlTask(t.id, "kill"); }
   });
 
-  $("menu-swarm-3d").addEventListener("click", openSwarmModal);
+    $("menu-swarm-3d").addEventListener("click", openSwarmModal);
+
+  const toggleViz = () => {
+    vizUiState.expanded = !vizUiState.expanded;
+    closeMenu();
+    renderVisualizer();
+  };
+  if ($("btn-viz-toggle")) $("btn-viz-toggle").addEventListener("click", toggleViz);
+  if ($("menu-visualizer-toggle")) $("menu-visualizer-toggle").addEventListener("click", toggleViz);
+
+  if ($("goal-visualizer")) {
+    $("goal-visualizer").addEventListener("click", (ev) => {
+      if (ev.target.closest("#btn-viz-expand")) {
+        vizUiState.expanded = !vizUiState.expanded;
+        renderVisualizer();
+        return;
+      }
+      const focusPill = ev.target.closest("[data-viz-focus-goal]");
+      if (focusPill) {
+        const gid = focusPill.getAttribute("data-viz-focus-goal");
+        vizUiState.expanded = true;
+        if (gid) vizUiState.openCriteria.add(gid);
+        renderVisualizer();
+        return;
+      }
+      const critBtn = ev.target.closest("[data-toggle-criteria]");
+      if (critBtn) {
+        const gid = critBtn.getAttribute("data-toggle-criteria");
+        if (gid) {
+          if (vizUiState.openCriteria.has(gid)) vizUiState.openCriteria.delete(gid);
+          else vizUiState.openCriteria.add(gid);
+          renderVisualizer();
+        }
+        return;
+      }
+      const filterBtn = ev.target.closest("[data-chart-filter]");
+      if (filterBtn) {
+        const f = filterBtn.getAttribute("data-chart-filter");
+        if (f) {
+          vizUiState.chartFilter = f;
+          renderVisualizer();
+        }
+      }
+    });
+  }
+
+  setInterval(() => {
+    if (settings.mode === "live" && isUnlocked() && state && state.telemetry && state.telemetry.goals_visualizer) {
+      renderVisualizer();
+    }
+  }, 30000);
   $("menu-settings").addEventListener("click", openSettingsModal);
   $("menu-logout").addEventListener("click", () => lockSession(""));
 
@@ -1385,10 +1221,7 @@ function wireEvents() {
   });
 
   window.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") {
-      if (visualizerOpen) closeVisualizer();
-      closeAllModals();
-    }
+    if (ev.key === "Escape") closeAllModals();
   });
 
   window.addEventListener("dragenter", (ev) => {
@@ -1509,8 +1342,6 @@ function wireGate() {
 async function init() {
   wireEvents();
   wireGate();
-  ensureTopbarCore3D();
-  loadVisualizerData();
 
   if (!isUnlocked()) {
     settings.mode = "demo";
