@@ -74,7 +74,8 @@ const $ = (id) => document.getElementById(id);
 
 let settings = loadSettings();
 let state = null;
-let visData = null;
+const FALLBACK_VIS_DATA = {"stand_mez":"22.12.2026, 03:47 MEZ","core_activity":{"latest_cycle":71,"next_cycle":72,"lock_state":"Freigegeben","lock_detail":"Bereit für Zyklus 072","preregistration":"Abgeschlossen (Zyklus 071)","result_summary":"1 offen · 11 verworfen","confirmation_state":"Externe Prüfung ausstehend","is_unconfirmed":true,"metrics_note":"Abgeleiteter Gesamtwert zuletzt bis Zyklus 063 dokumentiert (Z62, Z64 und Z68–Z70 entfernt)."},"goals":[{"id":"g1","label":"Annäherung an Superintelligenz","achieved_pct":null,"forecast":null},{"id":"g2","label":"Neuartige Technologien und Vermögensstrategien","achieved_pct":null,"forecast":null},{"id":"g3","label":"Eigenständigkeit, Antrieb und Selbstverbesserung","achieved_pct":null,"forecast":null},{"id":"g4","label":"Überprüfbare neuartige Ergebnisse","achieved_pct":null,"forecast":null},{"id":"g5","label":"Transparenz auf Abruf","achieved_pct":null,"forecast":null}],"growth":{"metric_label":"Abgeleiteter Gesamtwert","metric_type":"abgeleitet","metric_formula_note":"Kubikwurzel aus Gesamtgüte, externer Prüfung und Artefakt-Überleben","min_cycle":0,"max_cycle":71,"removed_cycles":[68,69,70],"points":[[0,0],[12,29.2],[13,33.6],[14,33.6],[15,34],[17,33],[18,30.3],[19,29.7],[20,29.5],[21,29.4],[22,28.5],[23,28.4],[24,30.3],[25,31.8],[27,32],[28,31.4],[29,23.3],[30,23.7],[31,25.4],[32,23.4],[35,23],[39,21.9],[41,21.4],[42,21.4],[44,21],[45,20.9],[48,19.8],[50,19.8],[51,19.8],[52,19.8],[53,19.3],[54,19.3],[55,19.3],[56,19.3],[57,19.3],[58,19.3],[59,19.3],[60,19.3],[61,19.3],[63,19.3]]}};
+let visData = FALLBACK_VIS_DATA;
 let selectedTaskId = null;
 let isWelcomeView = false;
 let visualizerOpen = false;
@@ -942,7 +943,8 @@ function renderMenu() {
         "<button type=\"button\" class=\"sidebar-chat-delete\" data-delete-task-id=\"" + tid + "\" title=\"Chat löschen\" aria-label=\"Chat löschen\">" + trashSvg + "</button>" +
       "</div>"
     );
-  }).join("");
+  }).join("") + waitingHtml;
+  syncThinkingTimer(thinkingStartMs);
 }
 
 function ensureTopbarCore3D() {
@@ -1019,8 +1021,7 @@ function renderVisualizer() {
         "<div class=\"vis-goal-forecast\"><span class=\"vis-forecast-label\">Prognose bis 100 %:</span><span>" + escapeHtml(forecastVal) + "</span></div>" +
       "</div>"
     );
-  }).join("") + waitingHtml;
-  syncThinkingTimer(thinkingStartMs);
+  }).join("");
 
   // Wachstumsgraph (nur echte Messpunkte, sichtbare Lücken ohne Interpolation)
   renderGrowthChart(visData.growth || {});

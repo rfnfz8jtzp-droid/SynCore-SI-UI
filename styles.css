@@ -1739,3 +1739,110 @@ button, input, textarea {
     animation: none;
   }
 }
+
+/* ===== Systemansicht: 5 Kernziele & Kern-Fakten (exakte renderVisualizer-Klassen) ===== */
+.vis-goal-row {
+  padding: 14px 16px;
+  border-radius: 11px;
+  background: var(--bg);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.vis-goal-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vis-goal-idx {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-cyan);
+  flex-shrink: 0;
+}
+
+.vis-goal-name {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.vis-goal-val {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 2px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.vis-goal-val.measured {
+  color: var(--accent-cyan);
+  background: var(--accent-cyan-soft);
+  border-color: rgba(34, 211, 238, 0.25);
+}
+
+.vis-goal-track {
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.vis-goal-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #06b6d4, #22d3ee);
+  border-radius: 999px;
+}
+
+.vis-goal-fill.unmeasured {
+  width: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.04),
+    rgba(255, 255, 255, 0.04) 6px,
+    rgba(255, 255, 255, 0.09) 6px,
+    rgba(255, 255, 255, 0.09) 12px
+  );
+}
+
+.vis-goal-forecast {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.vis-forecast-label {
+  color: var(--text-soft);
+  font-weight: 500;
+}
+
+.vis-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 150px;
+}
+
+.vis-fact-k {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.vis-fact-v {
+  font-size: 13px;
+  color: var(--text);
+}
