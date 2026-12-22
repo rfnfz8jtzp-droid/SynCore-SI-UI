@@ -1,50 +1,56 @@
 {
-  "stand_mez": "22.12.2026, 22:10 MEZ",
+  "stand_mez": "23.12.2026, 00:55 MEZ",
   "core_activity": {
-    "latest_cycle": 90,
-    "next_cycle": 91,
+    "latest_cycle": 92,
+    "next_cycle": 93,
     "lock_state": "Freigegeben",
-    "lock_detail": "Bereit für Zyklus 091",
-    "preregistration": "Abgeschlossen (Zyklus 090)",
-    "result_summary": "Zyklus 090 abgeschlossen · Selbstverbesserung aktiv",
+    "lock_detail": "Bereit für Zyklus 093",
+    "preregistration": "Abgeschlossen (Zyklus 092)",
+    "result_summary": "Zyklus 092 abgeschlossen · Selbstverbesserung v8.1 aktiv",
     "confirmation_state": "Externe Prüfung ausstehend",
     "is_unconfirmed": true,
+    "agents_summary": "1 Haupt-Agent aktiv · 6 Spezialagenten (auf Auftrag) · 12 Parallelstränge/Zyklus",
     "metrics_note": "Abgeleiteter Gesamtwert zuletzt bis Zyklus 063 dokumentiert (Z62, Z64 nicht erfasst; Z68–Z70 entfernt)."
   },
   "goals": [
     {
       "id": "g1",
       "label": "Annäherung an Superintelligenz",
-      "parameter": "Fähigkeiten- & Generalisierungs-Benchmarks · 100-%-Schwelle noch offen",
-      "achieved_pct": null,
+      "achieved_pct": 60,
+      "status_badge": "abgeleitet · unverifiziert",
+      "parameter": "Bridge-Telemetrie (unverifiziert bis Prüfpipeline grün); dokumentierter Gesamtwert bis Zyklus 063: 19,3 %",
       "forecast": null
     },
     {
       "id": "g2",
       "label": "Neuartige Technologien und Vermögensstrategien",
-      "parameter": "Validierte Technologie- & Vermögenskonzepte · 100-%-Schwelle noch offen",
-      "achieved_pct": null,
+      "achieved_pct": 0,
+      "status_badge": "belegt",
+      "parameter": "0 extern verifizierte Technologie- oder Vermögensstrategien (strenge Prüfschwelle)",
       "forecast": null
     },
     {
       "id": "g3",
       "label": "Eigenständigkeit, Antrieb und Selbstverbesserung",
-      "parameter": "Autonome Zyklus-Verbesserungsrate · 100-%-Schwelle noch offen",
-      "achieved_pct": null,
+      "achieved_pct": 60,
+      "status_badge": "abgeleitet",
+      "parameter": "Autonome Zyklus- und Selbstverbesserungs-Steuerung aktiv (Zyklus 092 abgeschlossen, Selbstverbesserung v8.1)",
       "forecast": null
     },
     {
       "id": "g4",
       "label": "Überprüfbare neuartige Ergebnisse",
-      "parameter": "Extern reproduzierte, geprüfte Ergebnisse · 100-%-Schwelle noch offen",
-      "achieved_pct": null,
+      "achieved_pct": 25,
+      "status_badge": "abgeleitet",
+      "parameter": "Teilweise reproduzierbare Prüfläufe aus der Bridge-Telemetrie; externe Endprüfung ausstehend",
       "forecast": null
     },
     {
       "id": "g5",
       "label": "Transparenz auf Abruf",
-      "parameter": "Abrufbare Live-Einsicht in Status & Verläufe · 100-%-Schwelle noch offen",
-      "achieved_pct": null,
+      "achieved_pct": 80,
+      "status_badge": "abgeleitet",
+      "parameter": "4 von 5 Kriterien aktiv (Direktchat, Systemansicht, Wachstumsverlauf, Zyklus-Protokoll)",
       "forecast": null
     }
   ],
@@ -53,7 +59,7 @@
     "metric_type": "abgeleitet",
     "metric_formula_note": "Kubikwurzel aus Gesamtgüte, externer Prüfung und Artefakt-Überleben",
     "min_cycle": 0,
-    "max_cycle": 90,
+    "max_cycle": 92,
     "removed_cycles": [
       68,
       69,

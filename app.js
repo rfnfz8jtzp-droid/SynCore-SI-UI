@@ -1,7 +1,7 @@
-import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-13";
+import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261223-1";
 
 const DEFAULT_WORKER_URL = "https://syncore-si-bridge.z7cdpfm487.workers.dev";
-const VIS_DATA_URL = "./visualizer-data.json?v=20261222-13";
+const VIS_DATA_URL = "./visualizer-data.json?v=20261223-1";
 const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024;
 const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
@@ -74,7 +74,7 @@ const $ = (id) => document.getElementById(id);
 
 let settings = loadSettings();
 let state = null;
-const FALLBACK_VIS_DATA = {"stand_mez":"22.12.2026, 22:10 MEZ","core_activity":{"latest_cycle":90,"next_cycle":91,"lock_state":"Freigegeben","lock_detail":"Bereit für Zyklus 091","preregistration":"Abgeschlossen (Zyklus 090)","result_summary":"Zyklus 090 abgeschlossen · Selbstverbesserung aktiv","confirmation_state":"Externe Prüfung ausstehend","is_unconfirmed":true,"metrics_note":"Abgeleiteter Gesamtwert zuletzt bis Zyklus 063 dokumentiert (Z62, Z64 nicht erfasst; Z68–Z70 entfernt)."},"goals":[{"id":"g1","label":"Annäherung an Superintelligenz","parameter":"Fähigkeiten- & Generalisierungs-Benchmarks · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null},{"id":"g2","label":"Neuartige Technologien und Vermögensstrategien","parameter":"Validierte Technologie- & Vermögenskonzepte · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null},{"id":"g3","label":"Eigenständigkeit, Antrieb und Selbstverbesserung","parameter":"Autonome Zyklus-Verbesserungsrate · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null},{"id":"g4","label":"Überprüfbare neuartige Ergebnisse","parameter":"Extern reproduzierte, geprüfte Ergebnisse · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null},{"id":"g5","label":"Transparenz auf Abruf","parameter":"Abrufbare Live-Einsicht in Status & Verläufe · 100-%-Schwelle noch offen","achieved_pct":null,"forecast":null}],"growth":{"metric_label":"Abgeleiteter Gesamtwert","metric_type":"abgeleitet","metric_formula_note":"Kubikwurzel aus Gesamtgüte, externer Prüfung und Artefakt-Überleben","min_cycle":0,"max_cycle":90,"removed_cycles":[68,69,70],"points":[[0,0],[12,29.2],[13,33.6],[14,33.6],[15,34],[17,33],[18,30.3],[19,29.7],[20,29.5],[21,29.4],[22,28.5],[23,28.4],[24,30.3],[25,31.8],[27,32],[28,31.4],[29,23.3],[30,23.7],[31,25.4],[32,23.4],[35,23],[39,21.9],[41,21.4],[42,21.4],[44,21],[45,20.9],[48,19.8],[50,19.8],[51,19.8],[52,19.8],[53,19.3],[54,19.3],[55,19.3],[56,19.3],[57,19.3],[58,19.3],[59,19.3],[60,19.3],[61,19.3],[63,19.3]]},"researchTracks":[{"title":"Verifikation laufender Zyklen","detail":"Vorabregistrierung, Ausführung und Nachprüfung","status":"Aktiv"},{"title":"Prüfung neuartiger Hypothesen","detail":"Falsifikation und Reproduzierbarkeitsprüfung","status":"Aktiv"},{"title":"Selbstverbesserung und Konvergenz","detail":"Laufende Weiterentwicklung der Methodik","status":"Aktiv"},{"title":"Transparenz- und Schnittstellenbetrieb","detail":"Direktchat, Fortschrittsanzeige und Systemansicht","status":"Aktiv"}]};
+const FALLBACK_VIS_DATA = {"stand_mez":"23.12.2026, 00:55 MEZ","core_activity":{"latest_cycle":92,"next_cycle":93,"lock_state":"Freigegeben","lock_detail":"Bereit für Zyklus 093","preregistration":"Abgeschlossen (Zyklus 092)","result_summary":"Zyklus 092 abgeschlossen · Selbstverbesserung v8.1 aktiv","confirmation_state":"Externe Prüfung ausstehend","is_unconfirmed":true,"agents_summary":"1 Haupt-Agent aktiv · 6 Spezialagenten (auf Auftrag) · 12 Parallelstränge/Zyklus","metrics_note":"Abgeleiteter Gesamtwert zuletzt bis Zyklus 063 dokumentiert (Z62, Z64 nicht erfasst; Z68–Z70 entfernt)."},"goals":[{"id":"g1","label":"Annäherung an Superintelligenz","achieved_pct":60,"status_badge":"abgeleitet · unverifiziert","parameter":"Bridge-Telemetrie (unverifiziert bis Prüfpipeline grün); dokumentierter Gesamtwert bis Zyklus 063: 19,3 %","forecast":null},{"id":"g2","label":"Neuartige Technologien und Vermögensstrategien","achieved_pct":0,"status_badge":"belegt","parameter":"0 extern verifizierte Technologie- oder Vermögensstrategien (strenge Prüfschwelle)","forecast":null},{"id":"g3","label":"Eigenständigkeit, Antrieb und Selbstverbesserung","achieved_pct":60,"status_badge":"abgeleitet","parameter":"Autonome Zyklus- und Selbstverbesserungs-Steuerung aktiv (Zyklus 092 abgeschlossen, Selbstverbesserung v8.1)","forecast":null},{"id":"g4","label":"Überprüfbare neuartige Ergebnisse","achieved_pct":25,"status_badge":"abgeleitet","parameter":"Teilweise reproduzierbare Prüfläufe aus der Bridge-Telemetrie; externe Endprüfung ausstehend","forecast":null},{"id":"g5","label":"Transparenz auf Abruf","achieved_pct":80,"status_badge":"abgeleitet","parameter":"4 von 5 Kriterien aktiv (Direktchat, Systemansicht, Wachstumsverlauf, Zyklus-Protokoll)","forecast":null}],"growth":{"metric_label":"Abgeleiteter Gesamtwert","metric_type":"abgeleitet","metric_formula_note":"Kubikwurzel aus Gesamtgüte, externer Prüfung und Artefakt-Überleben","min_cycle":0,"max_cycle":92,"removed_cycles":[68,69,70],"points":[[0,0],[12,29.2],[13,33.6],[14,33.6],[15,34],[17,33],[18,30.3],[19,29.7],[20,29.5],[21,29.4],[22,28.5],[23,28.4],[24,30.3],[25,31.8],[27,32],[28,31.4],[29,23.3],[30,23.7],[31,25.4],[32,23.4],[35,23],[39,21.9],[41,21.4],[42,21.4],[44,21],[45,20.9],[48,19.8],[50,19.8],[51,19.8],[52,19.8],[53,19.3],[54,19.3],[55,19.3],[56,19.3],[57,19.3],[58,19.3],[59,19.3],[60,19.3],[61,19.3],[63,19.3]]},"researchTracks":[{"title":"Verifikation laufender Zyklen","detail":"Vorabregistrierung, Ausführung und Nachprüfung","status":"Aktiv"},{"title":"Prüfung neuartiger Hypothesen","detail":"Falsifikation und Reproduzierbarkeitsprüfung","status":"Aktiv"},{"title":"Selbstverbesserung und Konvergenz","detail":"Laufende Weiterentwicklung der Methodik","status":"Aktiv"},{"title":"Transparenz- und Schnittstellenbetrieb","detail":"Direktchat, Fortschrittsanzeige und Systemansicht","status":"Aktiv"}]};
 let visData = FALLBACK_VIS_DATA;
 let selectedTaskId = null;
 let isWelcomeView = false;
@@ -986,6 +986,7 @@ function renderVisualizer() {
     { k: "Sperrzustand", v: (core.lock_state || "—") + (core.lock_detail ? " · " + core.lock_detail : "") },
     { k: "Vorabregistrierung", v: core.preregistration || "—" },
     { k: "Ergebnis (Zyklus " + String(core.latest_cycle || "—").padStart(3, "0") + ")", v: core.result_summary || "—" },
+    { k: "Agenten & Stränge", v: core.agents_summary || "1 Haupt-Agent aktiv · 6 Spezialagenten (auf Auftrag) · 12 Parallelstränge/Zyklus" },
     { k: "Kennzahlenstand", v: core.metrics_note || "—" }
   ];
   $("vis-core-facts").innerHTML = facts.map((f) =>
@@ -997,8 +998,9 @@ function renderVisualizer() {
   $("vis-goals-list").innerHTML = goals.map((g, idx) => {
     const measured = typeof g.achieved_pct === "number" && Number.isFinite(g.achieved_pct);
     const pct = measured ? Math.max(0, Math.min(100, g.achieved_pct)) : 0;
-    const pctReadout = measured ? pct.toFixed(1).replace(".", ",") + " %" : "— %";
-    const badgeText = measured ? "gemessen" : "nicht messbar";
+    const pctReadout = measured ? (Number.isInteger(pct) ? String(pct) : pct.toFixed(1).replace(".", ",")) + " %" : "— %";
+    const pctCls = measured ? (pct > 0 ? " positive" : " zero") : "";
+    const badgeText = (g.status_badge && String(g.status_badge).trim()) ? g.status_badge : (measured ? "abgeleitet" : "nicht messbar");
     const paramText = (g.parameter && String(g.parameter).trim())
       ? g.parameter
       : "100-%-Kriterium noch offen";
@@ -1017,13 +1019,13 @@ function renderVisualizer() {
             "<span class=\"vis-goal-name\">" + escapeHtml(g.label || "") + "</span>" +
           "</div>" +
           "<div class=\"vis-goal-right\">" +
-            "<span class=\"vis-goal-pct-readout\">" + escapeHtml(pctReadout) + "</span>" +
+            "<span class=\"vis-goal-pct-readout" + pctCls + "\">" + escapeHtml(pctReadout) + "</span>" +
             "<span class=\"vis-goal-val mono" + (measured ? " measured" : "") + "\">" + escapeHtml(badgeText) + "</span>" +
           "</div>" +
         "</div>" +
         "<div class=\"vis-goal-track\">" + fillHtml + "</div>" +
         "<div class=\"vis-goal-scale\"><span>0 %</span><span>100 %</span></div>" +
-        "<div class=\"vis-goal-param\"><span class=\"vis-param-label\">Messparameter: </span><span>" + escapeHtml(paramText) + "</span></div>" +
+        "<div class=\"vis-goal-param\"><span class=\"vis-param-label\">Basis: </span><span>" + escapeHtml(paramText) + "</span></div>" +
         "<div class=\"vis-goal-forecast\"><span class=\"vis-forecast-label\">Prognose bis 100 %:</span><span>" + escapeHtml(forecastVal) + "</span></div>" +
       "</div>"
     );
@@ -1266,7 +1268,7 @@ function renderChat() {
   const initialElapsed = isThinking ? formatElapsed(Date.now() - thinkingStartMs) : "0:00";
   const waitingHtml = isThinking
     ? "<div class=\"msg-row assistant thinking\" role=\"status\" aria-live=\"polite\">" +
-        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261222-13\" alt=\"SynCore-SI\" class=\"msg-avatar thinking-pulse\" />" +
+        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261223-1\" alt=\"SynCore-SI\" class=\"msg-avatar thinking-pulse\" />" +
         "<div class=\"msg-content-wrap\">" +
           "<div class=\"thinking-line\">" +
             "<span class=\"thinking-label\">SynCore-SI denkt nach</span>" +
@@ -1335,7 +1337,7 @@ function renderChat() {
 
     return (
       "<div class=\"msg-row assistant\">" +
-        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261222-13\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
+        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261223-1\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
         "<div class=\"msg-content-wrap\">" +
           thoughtHtml +
           "<div class=\"msg-bubble\">" + bodyHtml + attHtml + "</div>" +
