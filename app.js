@@ -1,7 +1,7 @@
-import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-11";
+import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-12";
 
 const DEFAULT_WORKER_URL = "https://syncore-si-bridge.z7cdpfm487.workers.dev";
-const VIS_DATA_URL = "./visualizer-data.json?v=20261222-11";
+const VIS_DATA_URL = "./visualizer-data.json?v=20261222-12";
 const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024;
 const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
@@ -90,6 +90,43 @@ let visCore3d = null;
 let visHeaderCore3d = null;
 let forceScrollNextRender = true;
 let dragDepth = 0;
+let thinkingTimer = null;
+let thinkingStartedAtMs = null;
+
+function formatElapsed(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return mins + ":" + String(secs).padStart(2, "0");
+}
+
+function stopThinkingTimer() {
+  if (thinkingTimer) {
+    clearInterval(thinkingTimer);
+    thinkingTimer = null;
+  }
+  thinkingStartedAtMs = null;
+}
+
+function syncThinkingTimer(startMs) {
+  if (startMs == null) {
+    stopThinkingTimer();
+    return;
+  }
+  thinkingStartedAtMs = startMs;
+  const updateNode = () => {
+    const node = $("thinking-elapsed");
+    if (!node || thinkingStartedAtMs == null) {
+      stopThinkingTimer();
+      return;
+    }
+    node.textContent = "Verstrichen: " + formatElapsed(Date.now() - thinkingStartedAtMs);
+  };
+  updateNode();
+  if (!thinkingTimer) {
+    thinkingTimer = setInterval(updateNode, 1000);
+  }
+}
 
 function normalizeWorkerUrl(raw) {
   let u = String(raw || "").trim();
@@ -810,7 +847,7 @@ async function sendTaskMessage(taskId, content, kind = "message", attachments = 
     state.messages[taskId].push({ id: "m_" + (Date.now() + 2), role: "assistant", agent: task.target_agent || "SynCore-Orchestrator", kind: "reply", content: reply, attachments: [], created_at: new Date().toISOString() });
     idbSaveState(state, "demo");
     renderAll();
-  }, 220);
+  }, 2600);
   idbSaveState(state, "demo");
   renderAll();
 }
@@ -983,6 +1020,7 @@ function renderVisualizer() {
       "</div>"
     );
   }).join("") + waitingHtml;
+  syncThinkingTimer(thinkingStartMs);
 
   // Wachstumsgraph (nur echte Messpunkte, sichtbare Lücken ohne Interpolation)
   renderGrowthChart(visData.growth || {});
@@ -1099,6 +1137,7 @@ function renderChat() {
   const composerShell = $("composer-shell");
 
   if (visualizerOpen) {
+    stopThinkingTimer();
     visEl.classList.remove("hidden");
     welcomeEl.classList.add("hidden");
     streamEl.classList.add("hidden");
@@ -1112,6 +1151,7 @@ function renderChat() {
   const task = getSelectedTask();
 
   if (!task) {
+    stopThinkingTimer();
     welcomeEl.classList.remove("hidden");
     streamEl.classList.add("hidden");
     streamEl.innerHTML = "";
@@ -1130,12 +1170,20 @@ function renderChat() {
   }
 
   const nearBottom = (mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight) < 120;
-  const awaitingLiveReply = settings.mode === "live" && msgs.length > 0 && msgs[msgs.length - 1].role === "user";
-  const waitingHtml = awaitingLiveReply
-    ? "<div class=\"msg-row assistant\">" +
-        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-11\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
+  const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+  const isThinking = Boolean(lastMsg && lastMsg.role === "user");
+  const parsedStart = isThinking && lastMsg.created_at ? Date.parse(lastMsg.created_at) : NaN;
+  const thinkingStartMs = isThinking ? (Number.isFinite(parsedStart) ? parsedStart : Date.now()) : null;
+  const initialElapsed = isThinking ? formatElapsed(Date.now() - thinkingStartMs) : "0:00";
+  const waitingHtml = isThinking
+    ? "<div class=\"msg-row assistant thinking\" role=\"status\" aria-live=\"polite\">" +
+        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261222-12\" alt=\"SynCore-SI\" class=\"msg-avatar thinking-pulse\" />" +
         "<div class=\"msg-content-wrap\">" +
-          "<div class=\"msg-waiting\"><span class=\"waiting-dots\" aria-hidden=\"true\"><span></span><span></span><span></span></span><span>Nachricht zugestellt · warte auf Antwort…</span></div>" +
+          "<div class=\"thinking-line\">" +
+            "<span class=\"thinking-label\">SynCore-SI denkt nach</span>" +
+            "<span class=\"thinking-dots\" aria-hidden=\"true\"><span></span><span></span><span></span></span>" +
+            "<span id=\"thinking-elapsed\" class=\"thinking-elapsed\">Verstrichen: " + initialElapsed + "</span>" +
+          "</div>" +
         "</div>" +
       "</div>"
     : "";
@@ -1163,7 +1211,7 @@ function renderChat() {
 
     return (
       "<div class=\"msg-row assistant\">" +
-        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-11\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
+        "<img src=\"./assets/syncore-si-mark-dark.svg?v=20261222-12\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
         "<div class=\"msg-content-wrap\">" +
           "<div class=\"msg-bubble\">" + bodyHtml + attHtml + "</div>" +
         "</div>" +
