@@ -1,7 +1,7 @@
-import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-8";
+import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-9";
 
 const DEFAULT_WORKER_URL = "https://syncore-si-bridge.z7cdpfm487.workers.dev";
-const VIS_DATA_URL = "./visualizer-data.json?v=20261222-8";
+const VIS_DATA_URL = "./visualizer-data.json?v=20261222-9";
 const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024;
 const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
@@ -99,15 +99,19 @@ function isGateVisible() {
 
 function openMenu() {
   menuOpen = true;
-  $("main-menu").classList.remove("hidden");
-  $("menu-backdrop").classList.remove("hidden");
+  $("app-shell").classList.add("sidebar-open");
+  $("main-menu").setAttribute("aria-hidden", "false");
+  if (window.innerWidth <= 768) {
+    $("menu-backdrop").classList.remove("hidden");
+  }
   $("btn-menu").setAttribute("aria-expanded", "true");
   renderMenu();
 }
 
 function closeMenu() {
   menuOpen = false;
-  $("main-menu").classList.add("hidden");
+  $("app-shell").classList.remove("sidebar-open");
+  $("main-menu").setAttribute("aria-hidden", "true");
   $("menu-backdrop").classList.add("hidden");
   $("btn-menu").setAttribute("aria-expanded", "false");
 }
@@ -359,14 +363,8 @@ function statusLabelDe(task) {
   return "Bereit";
 }
 
-function toast(msg) {
-  const container = $("toast-container");
-  if (!container) return;
-  const el = document.createElement("div");
-  el.className = "toast";
-  el.textContent = msg;
-  container.appendChild(el);
-  setTimeout(() => el.remove(), 3400);
+function toast(_msg) {
+  // Keine überlagernden Toast-Karten im Chatbereich
 }
 
 function sortedTasks() {
@@ -798,94 +796,89 @@ function renderAttachmentsHtml(attachments) {
 }
 
 function renderTopBar() {
-  const tasks = sortedTasks();
-  const activeCount = tasks.filter(isTaskActive).length;
-  const badge = $("menu-active-badge");
-  if (activeCount > 0) {
-    badge.textContent = String(activeCount);
-    badge.classList.remove("hidden");
-  } else {
-    badge.classList.add("hidden");
-  }
-
-  const parallelPill = $("btn-parallel-pill");
-  if (activeCount > 1) {
-    parallelPill.textContent = activeCount + " aktiv";
-    parallelPill.classList.remove("hidden");
-  } else {
-    parallelPill.classList.add("hidden");
-  }
-
   const connPill = $("conn-pill");
   const connLabel = $("conn-label");
-  if (settings.mode === "live" && isUnlocked()) {
-    connPill.classList.add("live");
-    connLabel.textContent = "Direkt";
-  } else {
-    connPill.classList.remove("live");
-    connLabel.textContent = "Vorschau";
+  if (connPill && connLabel) {
+    if (settings.mode === "live" && isUnlocked()) {
+      connPill.classList.add("live");
+      connLabel.textContent = "Verbunden";
+    } else {
+      connPill.classList.remove("live");
+      connLabel.textContent = "Vorschau";
+    }
   }
 
   const task = getSelectedTask();
-  const dot = $("active-task-dot");
-  const titleEl = $("active-task-title");
-  const progWrap = $("active-progress-wrap");
+  const compProg = $("composer-progress");
+  const compText = $("composer-progress-text");
+  const compFill = $("composer-progress-fill");
+  const input = $("composer-input");
 
-  if (!task) {
-    dot.className = "status-dot idle";
-    titleEl.textContent = visualizerOpen ? "Visualisierung" : "Neue Aufgabe";
-    progWrap.classList.add("hidden");
-    $("composer-input").placeholder = "Neue Aufgabe beschreiben…";
-    return;
+  if (input) {
+    input.placeholder = "Nachricht an SynCore-SI…";
   }
 
-  const vis = classifyTaskVisual(task);
-  dot.className = "status-dot " + vis.cls;
-  titleEl.textContent = task.title || "Aufgabe";
-
-  const pct = Math.max(0, Math.min(100, Math.round(Number(task.progress_pct) || 0)));
-  progWrap.classList.remove("hidden");
-  $("active-progress-fill").style.width = pct + "%";
-  $("active-progress-pct").textContent = pct + " %";
-  $("active-progress-phase").textContent = statusLabelDe(task);
-  $("composer-input").placeholder = "Nachricht eingeben…";
+  if (compProg && compText && compFill) {
+    if (task && !visualizerOpen && isTaskActive(task)) {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(task.progress_pct) || 0)));
+      compProg.classList.remove("hidden");
+      compText.textContent = (task.title || "Aktive Aufgabe") + " · " + pct + " % · " + statusLabelDe(task);
+      compFill.style.width = pct + "%";
+    } else {
+      compProg.classList.add("hidden");
+    }
+  }
 }
 
 function renderMenu() {
   const tasks = sortedTasks();
   const activeCount = tasks.filter(isTaskActive).length;
-  $("menu-tasks-summary").textContent = activeCount + " aktiv · " + tasks.length + " gesamt";
+  const summaryEl = $("menu-tasks-summary");
+  if (summaryEl) {
+    summaryEl.textContent = activeCount > 0 ? (activeCount + " aktiv · " + tasks.length) : String(tasks.length);
+  }
 
   const listEl = $("menu-tasks-list");
   if (!tasks.length) {
-    listEl.innerHTML = "<div class=\"menu-empty\">Noch keine Aufgaben vorhanden.</div>";
+    listEl.innerHTML = "<div class=\"sidebar-empty\">Noch keine Gespräche vorhanden.</div>";
   } else {
     listEl.innerHTML = tasks.map((t) => {
       const vis = classifyTaskVisual(t);
       const pct = Math.max(0, Math.min(100, Math.round(Number(t.progress_pct) || 0)));
       const activeCls = (!isWelcomeView && !visualizerOpen && t.id === selectedTaskId) ? " active" : "";
       return (
-        "<button type=\"button\" class=\"menu-task-item" + activeCls + "\" data-task-id=\"" + escapeHtml(t.id) + "\">" +
-          "<div class=\"menu-task-row\">" +
+        "<button type=\"button\" class=\"sidebar-task-item" + activeCls + "\" data-task-id=\"" + escapeHtml(t.id) + "\">" +
+          "<div class=\"sidebar-task-row\">" +
             "<span class=\"status-dot " + vis.cls + "\"></span>" +
-            "<span class=\"menu-task-title\">" + escapeHtml(t.title || "Aufgabe") + "</span>" +
-            "<span class=\"menu-task-meta mono\">" + pct + " % · " + escapeHtml(statusLabelDe(t)) + "</span>" +
+            "<span class=\"sidebar-task-title\">" + escapeHtml(t.title || "Aufgabe") + "</span>" +
+            "<span class=\"sidebar-task-pct mono\">" + pct + " %</span>" +
           "</div>" +
-          "<div class=\"menu-task-bar\"><span style=\"width:" + pct + "%\"></span></div>" +
+          "<div class=\"sidebar-task-bar\"><span style=\"width:" + pct + "%\"></span></div>" +
         "</button>"
       );
     }).join("");
   }
 
   const activeTask = getSelectedTask();
+  const progSection = $("sidebar-progress-section");
   const ctrlSection = $("menu-active-controls");
-  if (activeTask && (isTaskActive(activeTask) || String(activeTask.status || "").toUpperCase() === "COOLDOWN")) {
-    ctrlSection.classList.remove("hidden");
-    const paused = String(activeTask.status || "").toUpperCase() === "COOLDOWN";
-    $("btn-ctrl-pause").classList.toggle("hidden", paused);
-    $("btn-ctrl-resume").classList.toggle("hidden", !paused);
-  } else {
-    ctrlSection.classList.add("hidden");
+  if (activeTask && progSection) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(activeTask.progress_pct) || 0)));
+    progSection.classList.remove("hidden");
+    $("sidebar-progress-pct").textContent = pct + " %";
+    $("sidebar-progress-fill").style.width = pct + "%";
+    $("sidebar-progress-phase").textContent = statusLabelDe(activeTask);
+
+    if (isTaskActive(activeTask) || String(activeTask.status || "").toUpperCase() === "COOLDOWN") {
+      ctrlSection.classList.remove("hidden");
+      const paused = String(activeTask.status || "").toUpperCase() === "COOLDOWN";
+      $("btn-ctrl-pause").classList.toggle("hidden", paused);
+      $("btn-ctrl-resume").classList.toggle("hidden", !paused);
+    } else {
+      ctrlSection.classList.add("hidden");
+    }
+  } else if (progSection) {
+    progSection.classList.add("hidden");
   }
 }
 
@@ -1077,23 +1070,25 @@ function renderChat() {
   const welcomeEl = $("welcome-view");
   const streamEl = $("chat-stream");
   const mainEl = $("chat-main");
+  const composerShell = $("composer-shell");
 
   if (visualizerOpen) {
     visEl.classList.remove("hidden");
     welcomeEl.classList.add("hidden");
     streamEl.classList.add("hidden");
+    if (composerShell) composerShell.classList.add("hidden");
     renderVisualizer();
     return;
   }
 
   visEl.classList.add("hidden");
+  if (composerShell) composerShell.classList.remove("hidden");
   const task = getSelectedTask();
 
   if (!task) {
     welcomeEl.classList.remove("hidden");
     streamEl.classList.add("hidden");
     streamEl.innerHTML = "";
-    ensureWelcomeOrb();
     return;
   }
 
@@ -1102,7 +1097,9 @@ function renderChat() {
 
   const msgs = (state && state.messages && Array.isArray(state.messages[task.id])) ? state.messages[task.id] : [];
   if (!msgs.length) {
-    streamEl.innerHTML = "<div class=\"msg-row system\"><div class=\"msg-bubble\">Aufgabe bereit. Nachricht senden, um fortzufahren.</div></div>";
+    welcomeEl.classList.remove("hidden");
+    streamEl.classList.add("hidden");
+    streamEl.innerHTML = "";
     return;
   }
 
@@ -1110,13 +1107,36 @@ function renderChat() {
   streamEl.innerHTML = msgs.map((m) => {
     const role = m.role === "user" ? "user" : (m.role === "system" ? "system" : "assistant");
     const time = formatTimeMEZ(m.created_at);
-    const sender = role === "user" ? "Du" : (role === "assistant" ? (m.agent || "SynCore-SI") : "");
-    const meta = role === "system" ? "" : "<div class=\"msg-meta\"><span>" + escapeHtml(sender) + "</span>" + (time ? "<span class=\"mono\">" + escapeHtml(time) + "</span>" : "") + "</div>";
     const bodyHtml = role === "system"
       ? escapeHtml(m.content || "")
       : renderMarkdownToHtml(m.content || "");
     const attHtml = renderAttachmentsHtml(m.attachments);
-    return "<div class=\"msg-row " + role + "\">" + meta + "<div class=\"msg-bubble\">" + bodyHtml + attHtml + "</div></div>";
+
+    if (role === "user") {
+      return (
+        "<div class=\"msg-row user\">" +
+          "<div class=\"msg-content-wrap\">" +
+            "<div class=\"msg-bubble\">" + bodyHtml + attHtml + "</div>" +
+          "</div>" +
+        "</div>"
+      );
+    }
+
+    if (role === "system") {
+      return "<div class=\"msg-row system\"><div class=\"msg-bubble\">" + bodyHtml + "</div></div>";
+    }
+
+    const sender = m.agent || "SynCore-SI";
+    const meta = "<div class=\"msg-meta\"><span>" + escapeHtml(sender) + "</span>" + (time ? "<span class=\"mono\">" + escapeHtml(time) + "</span>" : "") + "</div>";
+    return (
+      "<div class=\"msg-row assistant\">" +
+        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-9\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
+        "<div class=\"msg-content-wrap\">" +
+          meta +
+          "<div class=\"msg-bubble\">" + bodyHtml + attHtml + "</div>" +
+        "</div>" +
+      "</div>"
+    );
   }).join("");
 
   if (window.renderMathInElement) {
@@ -1239,13 +1259,12 @@ function startNewTaskView() {
 
 function wireEvents() {
   $("btn-menu").addEventListener("click", toggleMenu);
-  $("btn-parallel-pill").addEventListener("click", openMenu);
+  const closeSidebarBtn = $("btn-sidebar-close");
+  if (closeSidebarBtn) closeSidebarBtn.addEventListener("click", closeMenu);
   $("menu-backdrop").addEventListener("click", closeMenu);
   $("btn-quick-new").addEventListener("click", startNewTaskView);
   $("menu-new-task").addEventListener("click", startNewTaskView);
   $("btn-visualizer-toggle").addEventListener("click", toggleVisualizer);
-  const brandBtn = $("btn-brand-home");
-  if (brandBtn) brandBtn.addEventListener("click", toggleVisualizer);
   $("menu-visualizer").addEventListener("click", openVisualizer);
   $("btn-vis-close").addEventListener("click", closeVisualizer);
 
@@ -1521,7 +1540,6 @@ function wireGate() {
 async function init() {
   wireEvents();
   wireGate();
-  ensureTopbarCore3D();
   loadVisualizerData();
 
   if (!isUnlocked()) {
