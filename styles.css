@@ -1,15 +1,15 @@
 :root {
-  --bg: #212121;
-  --sidebar-bg: #171717;
-  --surface: #2f2f2f;
-  --surface-hover: #383838;
-  --surface-subtle: #262626;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text: #ececec;
-  --text-soft: #b4b4b4;
-  --text-muted: #9b9b9b;
-  --text-faint: #7a7a7a;
+  --bg: #0d0d0d;
+  --sidebar-bg: #070707;
+  --surface: #1b1b1b;
+  --surface-hover: #242424;
+  --surface-subtle: #141414;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text: #f3f4f6;
+  --text-soft: #d1d5db;
+  --text-muted: #9ca3af;
+  --text-faint: #6b7280;
   --accent-cyan: #22d3ee;
   --accent-cyan-soft: rgba(34, 211, 238, 0.14);
   --ok: #34d399;
@@ -577,6 +577,7 @@ button, input, textarea {
 
 .msg-row.user .msg-bubble {
   background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   color: var(--text);
   border-radius: 20px;
   padding: 10px 16px;
@@ -662,7 +663,7 @@ button, input, textarea {
   margin: 10px 0;
   padding: 14px 16px;
   border-radius: 10px;
-  background: #171717;
+  background: #0a0a0a;
   border: 1px solid var(--border);
   overflow-x: auto;
 }
@@ -819,7 +820,7 @@ button, input, textarea {
   align-items: flex-end;
   gap: 8px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: var(--radius-pill);
   padding: 8px 10px 8px 12px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.22);
@@ -874,7 +875,7 @@ button, input, textarea {
   border: 0;
   border-radius: 999px;
   background: #ffffff;
-  color: #212121;
+  color: #0d0d0d;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1096,7 +1097,7 @@ button, input, textarea {
 .vis-chart-tooltip {
   position: absolute;
   pointer-events: none;
-  background: #171717;
+  background: #0a0a0a;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   padding: 6px 10px;
@@ -1186,7 +1187,7 @@ button, input, textarea {
 
 .modal-card {
   width: 100%;
-  background: #242424;
+  background: #141414;
   border: 1px solid var(--border-strong);
   border-radius: 14px;
   overflow: hidden;
@@ -1252,13 +1253,13 @@ button, input, textarea {
   position: relative;
   width: 100%;
   height: 400px;
-  background: #171717;
+  background: #0a0a0a;
 }
 
 .scene3d-tooltip {
   position: absolute;
   pointer-events: none;
-  background: #171717;
+  background: #0a0a0a;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   padding: 6px 10px;
@@ -1346,7 +1347,7 @@ button, input, textarea {
 .gate-card {
   width: 100%;
   max-width: 380px;
-  background: #262626;
+  background: #141414;
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 28px 26px 24px;
@@ -1398,9 +1399,9 @@ button, input, textarea {
   width: 100%;
   height: 40px;
   padding: 0 12px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: 10px;
-  background: var(--surface);
+  background: #1c1c1c;
   color: var(--text);
   font-size: 13.5px;
   outline: none;
@@ -1457,7 +1458,7 @@ button, input, textarea {
   border: 0;
   border-radius: 10px;
   background: #ffffff;
-  color: #171717;
+  color: #0d0d0d;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -1520,4 +1521,51 @@ button, input, textarea {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+/* ===== Inline-Fehlermeldung über dem Eingabefeld ===== */
+.composer-error {
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: rgba(248, 113, 113, 0.10);
+  border: 1px solid rgba(248, 113, 113, 0.28);
+  color: #fca5a5;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+/* ===== Dezente Wartestatus-Zeile im Direktchat ===== */
+.msg-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+
+.waiting-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.waiting-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--text-muted);
+  animation: waitPulse 1.3s ease-in-out infinite;
+}
+
+.waiting-dots span:nth-child(2) { animation-delay: 0.2s; }
+.waiting-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes waitPulse {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+  40% { opacity: 0.95; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waiting-dots span { animation: none; opacity: 0.6; }
 }

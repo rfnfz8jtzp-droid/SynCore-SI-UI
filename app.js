@@ -1,7 +1,7 @@
-import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-9";
+import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-10";
 
 const DEFAULT_WORKER_URL = "https://syncore-si-bridge.z7cdpfm487.workers.dev";
-const VIS_DATA_URL = "./visualizer-data.json?v=20261222-9";
+const VIS_DATA_URL = "./visualizer-data.json?v=20261222-10";
 const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024;
 const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
@@ -363,8 +363,23 @@ function statusLabelDe(task) {
   return "Bereit";
 }
 
-function toast(_msg) {
-  // Keine überlagernden Toast-Karten im Chatbereich
+function showComposerError(msg) {
+  const el = $("composer-error");
+  if (!el) return;
+  if (!msg) {
+    el.textContent = "";
+    el.classList.add("hidden");
+    return;
+  }
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function toast(msg) {
+  if (!msg) return;
+  if (/fehlgeschlagen|fehler|ungültig|abgebrochen|zu groß/i.test(String(msg))) {
+    showComposerError(String(msg));
+  }
 }
 
 function sortedTasks() {
@@ -460,7 +475,8 @@ async function pollLiveState() {
     clearTimeout(pollTimer);
     if (settings.mode === "live" && isUnlocked()) {
       const hasActive = (state && Array.isArray(state.tasks)) ? state.tasks.some(isTaskActive) : false;
-      const delay = hasActive ? settings.pollMs : Math.max(settings.pollMs * 4, 12000);
+      const hasPendingReply = Boolean(state && state.messages && Object.values(state.messages).some((arr) => Array.isArray(arr) && arr.length > 0 && arr[arr.length - 1].role === "user"));
+      const delay = (hasActive || hasPendingReply) ? Math.min(settings.pollMs, 2000) : Math.max(settings.pollMs * 4, 12000);
       pollTimer = setTimeout(pollLiveState, delay);
     }
   }
@@ -856,7 +872,7 @@ function renderMenu() {
           "<div class=\"sidebar-task-bar\"><span style=\"width:" + pct + "%\"></span></div>" +
         "</button>"
       );
-    }).join("");
+    }).join("") + waitingHtml;
   }
 
   const activeTask = getSelectedTask();
@@ -1104,6 +1120,16 @@ function renderChat() {
   }
 
   const nearBottom = (mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight) < 120;
+  const awaitingLiveReply = settings.mode === "live" && msgs.length > 0 && msgs[msgs.length - 1].role === "user";
+  const waitingHtml = awaitingLiveReply
+    ? "<div class=\"msg-row assistant\">" +
+        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-10\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
+        "<div class=\"msg-content-wrap\">" +
+          "<div class=\"msg-meta\"><span>SynCore-Orchestrator</span></div>" +
+          "<div class=\"msg-waiting\"><span class=\"waiting-dots\" aria-hidden=\"true\"><span></span><span></span><span></span></span><span>Nachricht zugestellt · warte auf Antwort…</span></div>" +
+        "</div>" +
+      "</div>"
+    : "";
   streamEl.innerHTML = msgs.map((m) => {
     const role = m.role === "user" ? "user" : (m.role === "system" ? "system" : "assistant");
     const time = formatTimeMEZ(m.created_at);
@@ -1130,7 +1156,7 @@ function renderChat() {
     const meta = "<div class=\"msg-meta\"><span>" + escapeHtml(sender) + "</span>" + (time ? "<span class=\"mono\">" + escapeHtml(time) + "</span>" : "") + "</div>";
     return (
       "<div class=\"msg-row assistant\">" +
-        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-9\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
+        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-10\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
         "<div class=\"msg-content-wrap\">" +
           meta +
           "<div class=\"msg-bubble\">" + bodyHtml + attHtml + "</div>" +
@@ -1360,6 +1386,7 @@ function wireEvents() {
 
   const input = $("composer-input");
   input.addEventListener("input", () => {
+    showComposerError("");
     input.style.height = "auto";
     input.style.height = Math.min(180, input.scrollHeight) + "px";
     updateSendButtonState();
@@ -1392,6 +1419,7 @@ function wireEvents() {
     renderPendingAttachments();
     updateSendButtonState();
 
+    showComposerError("");
     try {
       const task = getSelectedTask();
       if (!task || isWelcomeView) {
