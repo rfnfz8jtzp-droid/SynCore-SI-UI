@@ -435,6 +435,22 @@ function notifyDesktop(title, body) {
   }
 }
 
+function createEmptyLiveState() {
+  const base = createDemoState();
+  return { ...base, tasks: [], messages: {}, suggestions: [] };
+}
+
+function ensureValidSelection() {
+  const tasks = (state && state.tasks) || [];
+  if (selectedTaskId && tasks.some((t) => t.id === selectedTaskId)) return;
+  if (!tasks.length) { selectedTaskId = null; return; }
+  const ts = (t) => Date.parse(t.updated_at || t.started_at || "") || 0;
+  const newest = tasks.reduce((a, b) => (ts(b) > ts(a) ? b : a));
+  selectedTaskId = newest.id;
+  isWelcomeView = false;
+  forceScrollNextRender = true;
+}
+
 function getSelectedTask() {
   if (isWelcomeView || !state || !state.tasks) return null;
   return state.tasks.find((t) => t.id === selectedTaskId) || null;
@@ -488,7 +504,7 @@ async function pollLiveState() {
     if (!res.ok) throw new Error("HTTP " + res.status);
     lastEtag = res.headers.get("ETag");
     state = await res.json();
-    if (!isWelcomeView && !selectedTaskId && state.tasks.length > 0) selectedTaskId = state.tasks[0].id;
+    ensureValidSelection();
     idbSaveState(state, "live");
     renderAll();
   } catch (err) {
@@ -1501,6 +1517,9 @@ function wireGate() {
       hideGate();
       lastEtag = null;
       clearInterval(demoSimTimer);
+      state = createEmptyLiveState();
+      selectedTaskId = null;
+      isWelcomeView = false;
       await pollLiveState();
       toast("Live Chat unlocked (Free KV Bridge)");
     } catch (err) {
@@ -1555,8 +1574,9 @@ async function init() {
     renderAll();
   } else if (settings.mode === "live" && settings.workerUrl) {
     const cachedLive = await idbLoadState("live");
-    state = cachedLive || createDemoState();
-    selectedTaskId = state.tasks[0]?.id || null;
+    state = cachedLive && Array.isArray(cachedLive.tasks) ? cachedLive : createEmptyLiveState();
+    selectedTaskId = null;
+    ensureValidSelection();
     renderAll();
     pollLiveState();
   } else {
