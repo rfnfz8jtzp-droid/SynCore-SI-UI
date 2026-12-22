@@ -53,19 +53,23 @@ function loadSettings() {
 
 function saveSettings() {
   const { token, ...rest } = settings;
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(rest));
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(rest)); } catch {}
 }
 
 function storeToken(token, remember) {
-  sessionStorage.setItem(TOKEN_KEY, token);
-  sessionStorage.setItem(UNLOCK_KEY, "live");
-  if (remember) {
-    localStorage.setItem(TOKEN_KEY, token);
-    localStorage.setItem(UNLOCK_KEY, "live");
-  } else {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(UNLOCK_KEY);
-  }
+  try {
+    sessionStorage.setItem(TOKEN_KEY, token);
+    sessionStorage.setItem(UNLOCK_KEY, "live");
+  } catch {}
+  try {
+    if (remember) {
+      localStorage.setItem(TOKEN_KEY, token);
+      localStorage.setItem(UNLOCK_KEY, "live");
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(UNLOCK_KEY);
+    }
+  } catch {}
 }
 
 function clearToken() {
@@ -1487,17 +1491,23 @@ function wireGate() {
       unlockBtn.textContent = origText;
     }
 
-    settings.mode = "live";
-    settings.workerUrl = url;
-    settings.token = token;
-    storeToken(token, $("gate-remember").checked);
-    saveSettings();
-    $("gate-token").value = "";
-    hideGate();
-    lastEtag = null;
-    clearInterval(demoSimTimer);
-    await pollLiveState();
-    toast("Live Chat unlocked (Free KV Bridge)");
+    try {
+      settings.mode = "live";
+      settings.workerUrl = url;
+      settings.token = token;
+      storeToken(token, $("gate-remember").checked);
+      saveSettings();
+      $("gate-token").value = "";
+      hideGate();
+      lastEtag = null;
+      clearInterval(demoSimTimer);
+      await pollLiveState();
+      toast("Live Chat unlocked (Free KV Bridge)");
+    } catch (err) {
+      const msg = "Unlock error: " + (err && err.message ? err.message : String(err));
+      showGate(msg);
+      $("gate-error").textContent = msg;
+    }
   });
 
   $("btn-gate-demo").onclick = async () => {
