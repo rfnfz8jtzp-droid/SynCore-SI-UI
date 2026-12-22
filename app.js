@@ -1,7 +1,7 @@
-import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-10";
+import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?v=20261222-11";
 
 const DEFAULT_WORKER_URL = "https://syncore-si-bridge.z7cdpfm487.workers.dev";
-const VIS_DATA_URL = "./visualizer-data.json?v=20261222-10";
+const VIS_DATA_URL = "./visualizer-data.json?v=20261222-11";
 const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024;
 const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
@@ -9,6 +9,64 @@ const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
 const SETTINGS_KEY = "syncore_ui_settings_v1";
 const TOKEN_KEY = "syncore-ui-access-token";
 const UNLOCK_KEY = "syncore-ui-unlocked";
+const DELETED_TASKS_KEY = "syncore_deleted_tasks_v1";
+
+function loadDeletedTaskIds() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(DELETED_TASKS_KEY) || "[]");
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+let deletedTaskIds = loadDeletedTaskIds();
+
+function saveDeletedTaskIds() {
+  try {
+    localStorage.setItem(DELETED_TASKS_KEY, JSON.stringify([...deletedTaskIds]));
+  } catch {}
+}
+
+async function deleteChat(taskId) {
+  if (!taskId) return;
+  deletedTaskIds.add(taskId);
+  saveDeletedTaskIds();
+
+  if (state && Array.isArray(state.tasks)) {
+    state.tasks = state.tasks.filter((t) => t.id !== taskId);
+  }
+  if (state && state.messages && state.messages[taskId]) {
+    delete state.messages[taskId];
+  }
+
+  if (selectedTaskId === taskId) {
+    const remaining = sortedTasks();
+    if (remaining.length > 0) {
+      selectedTaskId = remaining[0].id;
+      isWelcomeView = false;
+    } else {
+      selectedTaskId = null;
+      isWelcomeView = true;
+    }
+  }
+
+  idbSaveState(state, settings.mode);
+  renderAll();
+
+  if (settings.mode === "live" && isUnlocked() && settings.workerUrl) {
+    try {
+      await apiFetch("/api/tasks/" + encodeURIComponent(taskId) + "/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "kill", reason: "Vom Nutzer gelöscht" })
+      });
+      lastEtag = null;
+    } catch (err) {
+      console.warn("Server-Löschmarkierung fehlgeschlagen:", err);
+    }
+  }
+}
 const IDB_NAME = "syncore_si_command_center";
 const IDB_STORE = "snapshots";
 
@@ -384,8 +442,14 @@ function toast(msg) {
 
 function sortedTasks() {
   const tasks = (state && Array.isArray(state.tasks)) ? state.tasks : [];
+  const visible = tasks.filter((t) => {
+    if (!t || !t.id) return false;
+    if (deletedTaskIds.has(t.id)) return false;
+    if (String(t.status || "").toUpperCase() === "REJECT_PRUNE") return false;
+    return true;
+  });
   const ts = (t) => Date.parse(t.updated_at || t.started_at || "") || 0;
-  return [...tasks].sort((a, b) => ts(b) - ts(a));
+  return visible.sort((a, b) => ts(b) - ts(a));
 }
 
 function ensureValidSelection() {
@@ -813,89 +877,35 @@ function renderAttachmentsHtml(attachments) {
 
 function renderTopBar() {
   const connPill = $("conn-pill");
-  const connLabel = $("conn-label");
-  if (connPill && connLabel) {
-    if (settings.mode === "live" && isUnlocked()) {
-      connPill.classList.add("live");
-      connLabel.textContent = "Verbunden";
-    } else {
-      connPill.classList.remove("live");
-      connLabel.textContent = "Vorschau";
-    }
+  if (connPill) {
+    const isLive = settings.mode === "live" && isUnlocked();
+    connPill.classList.toggle("live", isLive);
+    connPill.title = isLive ? "Verbunden" : "Lokale Vorschau";
   }
-
-  const task = getSelectedTask();
-  const compProg = $("composer-progress");
-  const compText = $("composer-progress-text");
-  const compFill = $("composer-progress-fill");
   const input = $("composer-input");
-
-  if (input) {
-    input.placeholder = "Nachricht an SynCore-SI…";
-  }
-
-  if (compProg && compText && compFill) {
-    if (task && !visualizerOpen && isTaskActive(task)) {
-      const pct = Math.max(0, Math.min(100, Math.round(Number(task.progress_pct) || 0)));
-      compProg.classList.remove("hidden");
-      compText.textContent = (task.title || "Aktive Aufgabe") + " · " + pct + " % · " + statusLabelDe(task);
-      compFill.style.width = pct + "%";
-    } else {
-      compProg.classList.add("hidden");
-    }
-  }
+  if (input) input.placeholder = "Nachricht an SynCore-SI…";
 }
 
 function renderMenu() {
   const tasks = sortedTasks();
-  const activeCount = tasks.filter(isTaskActive).length;
-  const summaryEl = $("menu-tasks-summary");
-  if (summaryEl) {
-    summaryEl.textContent = activeCount > 0 ? (activeCount + " aktiv · " + tasks.length) : String(tasks.length);
-  }
-
   const listEl = $("menu-tasks-list");
+  if (!listEl) return;
   if (!tasks.length) {
-    listEl.innerHTML = "<div class=\"sidebar-empty\">Noch keine Gespräche vorhanden.</div>";
-  } else {
-    listEl.innerHTML = tasks.map((t) => {
-      const vis = classifyTaskVisual(t);
-      const pct = Math.max(0, Math.min(100, Math.round(Number(t.progress_pct) || 0)));
-      const activeCls = (!isWelcomeView && !visualizerOpen && t.id === selectedTaskId) ? " active" : "";
-      return (
-        "<button type=\"button\" class=\"sidebar-task-item" + activeCls + "\" data-task-id=\"" + escapeHtml(t.id) + "\">" +
-          "<div class=\"sidebar-task-row\">" +
-            "<span class=\"status-dot " + vis.cls + "\"></span>" +
-            "<span class=\"sidebar-task-title\">" + escapeHtml(t.title || "Aufgabe") + "</span>" +
-            "<span class=\"sidebar-task-pct mono\">" + pct + " %</span>" +
-          "</div>" +
-          "<div class=\"sidebar-task-bar\"><span style=\"width:" + pct + "%\"></span></div>" +
-        "</button>"
-      );
-    }).join("");
+    listEl.innerHTML = "<div class=\"sidebar-empty\">Noch keine Chats.</div>";
+    return;
   }
-
-  const activeTask = getSelectedTask();
-  const progSection = $("sidebar-progress-section");
-  const ctrlSection = $("menu-active-controls");
-  if (activeTask && progSection) {
-    const pct = Math.max(0, Math.min(100, Math.round(Number(activeTask.progress_pct) || 0)));
-    progSection.classList.remove("hidden");
-    $("sidebar-progress-pct").textContent = pct + " %";
-    $("sidebar-progress-fill").style.width = pct + "%";
-    $("sidebar-progress-phase").textContent = statusLabelDe(activeTask);
-
-    if (isTaskActive(activeTask) || String(activeTask.status || "").toUpperCase() === "COOLDOWN") {
-      ctrlSection.classList.remove("hidden");
-      const paused = String(activeTask.status || "").toUpperCase() === "COOLDOWN";
-      $("btn-ctrl-pause").classList.toggle("hidden", paused);
-      $("btn-ctrl-resume").classList.toggle("hidden", !paused);
-    } else {
-      ctrlSection.classList.add("hidden");
-    }
-  } else if (progSection) {
-    progSection.classList.add("hidden");
-  }
+  const trashSvg = "<svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"3 6 5 6 21 6\"/><path d=\"M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6\"/><path d=\"M10 11v6M14 11v6\"/><path d=\"M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2\"/></svg>";
+  listEl.innerHTML = tasks.map((t) => {
+    const activeCls = (!isWelcomeView && !visualizerOpen && t.id === selectedTaskId) ? " active" : "";
+    const title = escapeHtml(t.title || "Neuer Chat");
+    const tid = escapeHtml(t.id);
+    return (
+      "<div class=\"sidebar-chat-row" + activeCls + "\">" +
+        "<button type=\"button\" class=\"sidebar-chat-select\" data-task-id=\"" + tid + "\" title=\"" + title + "\">" + title + "</button>" +
+        "<button type=\"button\" class=\"sidebar-chat-delete\" data-delete-task-id=\"" + tid + "\" title=\"Chat löschen\" aria-label=\"Chat löschen\">" + trashSvg + "</button>" +
+      "</div>"
+    );
+  }).join("");
 }
 
 function ensureTopbarCore3D() {
@@ -1123,9 +1133,8 @@ function renderChat() {
   const awaitingLiveReply = settings.mode === "live" && msgs.length > 0 && msgs[msgs.length - 1].role === "user";
   const waitingHtml = awaitingLiveReply
     ? "<div class=\"msg-row assistant\">" +
-        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-10\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
+        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-11\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
         "<div class=\"msg-content-wrap\">" +
-          "<div class=\"msg-meta\"><span>SynCore-Orchestrator</span></div>" +
           "<div class=\"msg-waiting\"><span class=\"waiting-dots\" aria-hidden=\"true\"><span></span><span></span><span></span></span><span>Nachricht zugestellt · warte auf Antwort…</span></div>" +
         "</div>" +
       "</div>"
@@ -1152,13 +1161,10 @@ function renderChat() {
       return "<div class=\"msg-row system\"><div class=\"msg-bubble\">" + bodyHtml + "</div></div>";
     }
 
-    const sender = m.agent || "SynCore-SI";
-    const meta = "<div class=\"msg-meta\"><span>" + escapeHtml(sender) + "</span>" + (time ? "<span class=\"mono\">" + escapeHtml(time) + "</span>" : "") + "</div>";
     return (
       "<div class=\"msg-row assistant\">" +
-        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-10\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
+        "<img src=\"./assets/syncore-si-mark.svg?v=20261222-11\" alt=\"SynCore-SI\" class=\"msg-avatar\" />" +
         "<div class=\"msg-content-wrap\">" +
-          meta +
           "<div class=\"msg-bubble\">" + bodyHtml + attHtml + "</div>" +
         "</div>" +
       "</div>"
@@ -1294,10 +1300,8 @@ function wireEvents() {
   $("menu-visualizer").addEventListener("click", openVisualizer);
   $("btn-vis-close").addEventListener("click", closeVisualizer);
 
-  $("menu-upload").addEventListener("click", () => {
-    closeMenu();
-    $("file-input").click();
-  });
+  const menuUploadBtn = $("menu-upload");
+  if (menuUploadBtn) menuUploadBtn.addEventListener("click", () => { closeMenu(); $("file-input").click(); });
   $("btn-attach").addEventListener("click", () => $("file-input").click());
   $("file-input").addEventListener("change", (ev) => {
     handleFilesSelected(ev.target.files);
@@ -1305,6 +1309,12 @@ function wireEvents() {
   });
 
   $("menu-tasks-list").addEventListener("click", (ev) => {
+    const delBtn = ev.target.closest("[data-delete-task-id]");
+    if (delBtn) {
+      ev.stopPropagation();
+      deleteChat(delBtn.getAttribute("data-delete-task-id"));
+      return;
+    }
     const btn = ev.target.closest("[data-task-id]");
     if (!btn) return;
     selectedTaskId = btn.getAttribute("data-task-id");
@@ -1317,21 +1327,11 @@ function wireEvents() {
     renderAll();
   });
 
-  $("btn-ctrl-pause").addEventListener("click", () => {
-    const t = getSelectedTask();
-    if (t) { closeMenu(); controlTask(t.id, "cooldown"); }
-  });
-  $("btn-ctrl-resume").addEventListener("click", () => {
-    const t = getSelectedTask();
-    if (t) { closeMenu(); controlTask(t.id, "resume"); }
-  });
-  $("btn-ctrl-kill").addEventListener("click", () => {
-    const t = getSelectedTask();
-    if (t) { closeMenu(); controlTask(t.id, "kill"); }
-  });
-
-  $("menu-swarm-3d").addEventListener("click", openSwarmModal);
-  $("menu-settings").addEventListener("click", openSettingsModal);
+  if ($("btn-ctrl-pause")) $("btn-ctrl-pause").addEventListener("click", () => { const t = getSelectedTask(); if (t) { closeMenu(); controlTask(t.id, "cooldown"); } });
+  if ($("btn-ctrl-resume")) $("btn-ctrl-resume").addEventListener("click", () => { const t = getSelectedTask(); if (t) { closeMenu(); controlTask(t.id, "resume"); } });
+  if ($("btn-ctrl-kill")) $("btn-ctrl-kill").addEventListener("click", () => { const t = getSelectedTask(); if (t) { closeMenu(); controlTask(t.id, "kill"); } });
+  if ($("menu-swarm-3d")) $("menu-swarm-3d").addEventListener("click", openSwarmModal);
+  if ($("menu-settings")) $("menu-settings").addEventListener("click", openSettingsModal);
   $("menu-logout").addEventListener("click", () => lockSession(""));
 
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
@@ -1342,12 +1342,13 @@ function wireEvents() {
   });
 
   ["swarm-modal", "settings-modal", "lightbox-modal"].forEach((id) => {
-    $(id).addEventListener("click", (ev) => {
-      if (ev.target === $(id)) $(id).classList.add("hidden");
+    const m = $(id);
+    if (m) m.addEventListener("click", (ev) => {
+      if (ev.target === m) m.classList.add("hidden");
     });
   });
 
-  $("settings-form").addEventListener("submit", (ev) => {
+  if ($("settings-form")) $("settings-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const url = normalizeWorkerUrl($("settings-worker-url").value);
     const pollMs = Math.max(1000, Math.min(60000, Number($("settings-poll-ms").value) || 2500));

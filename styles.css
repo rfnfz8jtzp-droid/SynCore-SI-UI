@@ -1569,3 +1569,106 @@ button, input, textarea {
 @media (prefers-reduced-motion: reduce) {
   .waiting-dots span { animation: none; opacity: 0.6; }
 }
+
+/* ===== Reine ChatGPT-Chatliste mit Lösch-Symbol ===== */
+.sidebar-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+  transition: background 0.12s ease;
+}
+
+.sidebar-chat-row:hover,
+.sidebar-chat-row.active {
+  background: var(--surface);
+}
+
+.sidebar-chat-select {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 13.5px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.sidebar-chat-row:hover .sidebar-chat-select,
+.sidebar-chat-row.active .sidebar-chat-select {
+  color: var(--text);
+}
+
+.sidebar-chat-delete {
+  width: 30px;
+  height: 30px;
+  margin-right: 3px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-faint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.sidebar-chat-row:hover .sidebar-chat-delete,
+.sidebar-chat-row:focus-within .sidebar-chat-delete,
+.sidebar-chat-row.active .sidebar-chat-delete {
+  opacity: 1;
+}
+
+.sidebar-chat-delete:hover {
+  background: rgba(248, 113, 113, 0.14);
+  color: #fca5a5;
+}
+
+@media (hover: none), (max-width: 768px) {
+  .sidebar-chat-delete {
+    opacity: 0.75;
+  }
+}
+
+.sidebar-foot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.sidebar-foot-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.conn-dot-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.conn-dot-wrap.live .conn-dot {
+  background: var(--ok);
+}
+
+.msg-avatar {
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+}
