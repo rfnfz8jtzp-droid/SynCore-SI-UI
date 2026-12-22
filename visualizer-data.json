@@ -9,7 +9,7 @@
     "result_summary": "1 offen · 11 verworfen",
     "confirmation_state": "Externe Prüfung ausstehend",
     "is_unconfirmed": true,
-    "metrics_note": "Abgeleiteter Gesamtwert zuletzt bis Zyklus 064 aktualisiert; Zyklen 68–70 entfernt."
+    "metrics_note": "Abgeleiteter Gesamtwert zuletzt bis Zyklus 063 dokumentiert (Z62, Z64 und Z68–Z70 entfernt)."
   },
   "goals": [
     {
@@ -212,15 +212,7 @@
         19.3
       ],
       [
-        62,
-        19.3
-      ],
-      [
         63,
-        19.3
-      ],
-      [
-        64,
         19.3
       ]
     ]
