@@ -872,7 +872,7 @@ function renderMenu() {
           "<div class=\"sidebar-task-bar\"><span style=\"width:" + pct + "%\"></span></div>" +
         "</button>"
       );
-    }).join("") + waitingHtml;
+    }).join("");
   }
 
   const activeTask = getSelectedTask();
@@ -972,7 +972,7 @@ function renderVisualizer() {
         "<div class=\"vis-goal-forecast\"><span class=\"vis-forecast-label\">Prognose bis 100 %:</span><span>" + escapeHtml(forecastVal) + "</span></div>" +
       "</div>"
     );
-  }).join("");
+  }).join("") + waitingHtml;
 
   // Wachstumsgraph (nur echte Messpunkte, sichtbare Lücken ohne Interpolation)
   renderGrowthChart(visData.growth || {});
