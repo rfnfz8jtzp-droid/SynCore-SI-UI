@@ -998,7 +998,7 @@ function renderGrowthChart(growth) {
   }
 
   // X-Achsen-Markierungen (Z0, Z1, Z12, Z25, Z40, Z55, Z64, Z71)
-  const ticks = [0, 1, 12, 25, 40, 55, 64, maxCycle];
+  const ticks = [0, 12, 25, 40, 55, 64, maxCycle];
   for (const c of ticks) {
     const x = xOf(c).toFixed(1);
     parts.push("<line x1=\"" + x + "\" y1=\"" + (padT + plotH) + "\" x2=\"" + x + "\" y2=\"" + (padT + plotH + 4) + "\" stroke=\"rgba(255,255,255,0.22)\" stroke-width=\"1\"/>");
