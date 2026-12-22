@@ -283,6 +283,49 @@ export function buildGrowthSvg(history, activeFilter, cycleRange) {
  * Renders the integrated visualizer inside #goal-visualizer in the chat window.
  * Preserves the #viz-core-symbol mount element across re-renders so the 3D symbol stays smoothly rotating.
  */
+export const HERO_GOAL_LABELS = [
+  "Superintelligenz / ARC-AGI-2",
+  "Neue Tech & Wohlstand",
+  "Autonomie",
+  "Verifizierbare Ergebnisse",
+  "Transparenz"
+];
+
+/**
+ * Always-visible, high-contrast 5-goal hero grid. goals=null renders locked placeholders.
+ */
+export function buildGoalHero(goals) {
+  const list = Array.isArray(goals) && goals.length ? goals : null;
+  const tiles = GOAL_SERIES_META.map((meta, idx) => {
+    const g = list ? (list.find((x) => x && x.key === meta.key) || list[idx]) : null;
+    const isTop = idx === 0 || (g && g.priority === "TOP");
+    const label = HERO_GOAL_LABELS[idx] || (g && g.title_de) || meta.label;
+    let pctHtml = '<span class="viz-hero-pct mono">–<small> / 100 %</small></span>';
+    let width = 0;
+    let fcLabel = "Nach Entsperrung";
+    if (g) {
+      const pct = Math.max(0, Math.min(100, Number(g.pct) || 0));
+      width = pct;
+      pctHtml = '<span class="viz-hero-pct mono">' + pct.toFixed(0) + '%<small> / 100 %</small></span>';
+      fcLabel = computeForecast(g.measured_points, pct).label;
+    }
+    const attrs = g ? ' data-viz-focus-goal="' + esc(g.id) + '" title="' + esc(label) + ' – Details &amp; Kriterien"' : ' disabled';
+    return (
+      '<button type="button" class="viz-hero-tile' + (isTop ? ' is-top' : '') + '"' + attrs + ' style="--goal-color:' + meta.color + '">' +
+        '<span class="viz-hero-head">' +
+          '<span class="viz-hero-num mono">' + (idx + 1) + '</span>' +
+          '<span class="viz-hero-name">' + esc(label) + '</span>' +
+          (isTop ? '<span class="viz-hero-prio">Priorität #1</span>' : '') +
+        '</span>' +
+        pctHtml +
+        '<span class="viz-hero-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + width.toFixed(0) + '"><i style="width:' + width.toFixed(1) + '%"></i></span>' +
+        '<span class="viz-hero-fc">Prognose: ' + esc(fcLabel) + '</span>' +
+      '</button>'
+    );
+  });
+  return '<div class="viz-hero-grid">' + tiles.join("") + '</div>';
+}
+
 export function renderGoalVisualizer(containerEl, { state, mode, unlocked, uiState }) {
   if (!containerEl) return;
 
@@ -314,6 +357,7 @@ export function renderGoalVisualizer(containerEl, { state, mode, unlocked, uiSta
           '<div id="viz-mini-pills" class="viz-mini-pills"></div>' +
           '<button id="btn-viz-expand" class="viz-expand-btn" type="button" aria-expanded="false"></button>' +
         '</div>' +
+        '<div id="viz-hero" class="viz-hero" aria-label="5 Kernziele"></div>' +
         '<div id="viz-drawer" class="viz-drawer hidden"></div>' +
       '</div>';
   }
@@ -323,6 +367,13 @@ export function renderGoalVisualizer(containerEl, { state, mode, unlocked, uiSta
   const miniPills = containerEl.querySelector("#viz-mini-pills");
   const expandBtn = containerEl.querySelector("#btn-viz-expand");
   const drawer = containerEl.querySelector("#viz-drawer");
+  let hero = containerEl.querySelector("#viz-hero");
+  if (!hero) {
+    hero = document.createElement("div");
+    hero.id = "viz-hero";
+    hero.className = "viz-hero";
+    drawer.parentNode.insertBefore(hero, drawer);
+  }
 
   expandBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
   expandBtn.textContent = expanded ? "Minimieren" : "Ziele & Graph";
@@ -331,6 +382,7 @@ export function renderGoalVisualizer(containerEl, { state, mode, unlocked, uiSta
     cycleBadge.textContent = mode === "demo" ? "Vorschau" : "Wartet auf API";
     miniAct.innerHTML = '<span class="viz-act-dot idle"></span><span>Reale Ziel- &amp; Zyklusdaten erst nach Entsperrung</span>';
     miniPills.innerHTML = "";
+    hero.innerHTML = buildGoalHero(null);
     if (expanded) {
       drawer.classList.remove("hidden");
       drawer.innerHTML =
@@ -350,18 +402,9 @@ export function renderGoalVisualizer(containerEl, { state, mode, unlocked, uiSta
     '<span class="viz-act-dot ' + esc(act.statusCls) + '" title="' + esc(act.statusLabel) + '"></span>' +
     '<span>' + esc(act.statusLabel) + ' · Nächster Lauf: ' + esc(act.nextScheduled) + (act.countdown ? ' (' + esc(act.countdown) + ')' : '') + '</span>';
 
-  // Compact 5-goal mini pills
-  miniPills.innerHTML = viz.goals.map((g, idx) => {
-    const meta = GOAL_SERIES_META[idx] || { short: "G" + (idx + 1), color: "#7c8cff" };
-    const pct = Math.round(Number(g.pct) || 0);
-    return (
-      '<button type="button" class="viz-mini-pill' + (g.priority === "TOP" ? " top" : "") + '" data-viz-focus-goal="' + esc(g.id) + '" title="' + esc(g.title_de + ": " + pct + " von 100 %") + '">' +
-        '<span class="viz-mini-dot" style="background:' + meta.color + '"></span>' +
-        '<span>' + esc(meta.short) + '</span>' +
-        '<strong class="mono">' + pct + '%</strong>' +
-      '</button>'
-    );
-  }).join("");
+  // 5-goal hero strip (always visible, replaces former mini pills)
+  miniPills.innerHTML = "";
+  hero.innerHTML = buildGoalHero(viz.goals);
 
   if (!expanded) {
     drawer.classList.add("hidden");
