@@ -2101,3 +2101,85 @@ button, input, textarea {
     justify-content: space-between;
   }
 }
+
+/* Authentifizierte Datei-Download-Karten im Chat */
+.att-file-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.att-file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+  max-width: 100%;
+}
+
+.att-file-card:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+  transform: translateY(-1px);
+}
+
+.att-file-card:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.att-file-icon {
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.att-file-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.att-file-name {
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+.att-file-size {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.att-file-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+  font-size: 11.5px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.att-file-error {
+  font-size: 11.5px;
+  color: #f87171;
+  padding-left: 4px;
+}

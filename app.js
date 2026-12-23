@@ -2,7 +2,8 @@ import { SyntheticCore3D, SwarmScene3D, classifyTaskVisual } from "./scene3d.js?
 
 const DEFAULT_WORKER_URL = "https://syncore-si-bridge.z7cdpfm487.workers.dev";
 const VIS_DATA_URL = "./visualizer-data.json?v=20261223-1";
-const MAX_KV_UPLOAD_BYTES = 20 * 1024 * 1024;
+const MAX_KV_UPLOAD_BYTES = 15 * 1024 * 1024;
+const ALLOWED_UPLOAD_EXTENSIONS = new Set([".pdf", ".png", ".jpg", ".jpeg", ".webp", ".csv", ".json", ".md", ".txt", ".zip"]);
 const KV_CHUNK_THRESHOLD_BYTES = 4 * 1024 * 1024;
 const KV_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
 
@@ -584,18 +585,41 @@ async function pollLiveState() {
   }
 }
 
+function getLowerFileExt(name) {
+  const s = String(name || "");
+  const dot = s.lastIndexOf(".");
+  if (dot <= 0 || dot === s.length - 1) return "";
+  return s.slice(dot).toLowerCase();
+}
+
 async function handleFilesSelected(fileList) {
   if (isGateVisible()) return;
+  showComposerError("");
   const files = Array.from(fileList || []);
   for (const file of files) {
+    const ext = getLowerFileExt(file.name);
+    if (!ALLOWED_UPLOAD_EXTENSIONS.has(ext)) {
+      const msg = "Dateityp nicht erlaubt (" + (ext || "unbekannt") + "). Erlaubt: PDF, PNG, JPG, WEBP, CSV, JSON, MD, TXT, ZIP.";
+      showComposerError(msg);
+      toast(msg);
+      continue;
+    }
+    if (file.size <= 0) {
+      toast("Datei ist leer: " + file.name);
+      continue;
+    }
     if (file.size > MAX_KV_UPLOAD_BYTES) {
-      toast("Datei zu groß (maximal 20 MB): " + file.name);
+      const msg = "Datei zu groß (maximal 15 MB): " + file.name;
+      showComposerError(msg);
+      toast(msg);
       continue;
     }
     const previewUrl = (file.type && file.type.startsWith("image/")) ? URL.createObjectURL(file) : "";
     const item = {
       tempId: "att_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
+      id: "",
       filename: file.name,
+      mime_type: file.type || "application/octet-stream",
       contentType: file.type || "application/octet-stream",
       size: file.size,
       progress: 0,
@@ -611,13 +635,10 @@ async function handleFilesSelected(fileList) {
     renderPendingAttachments();
     updateSendButtonState();
 
-    if (file.size <= 250 * 1024 && /^(text\/|application\/(json|javascript|xml))|\.(py|js|ts|md|csv|json|toml|yaml|yml)$/i.test(file.type + " " + file.name)) {
-      try { item.textSnippet = (await file.text()).slice(0, 2400); } catch {}
-    }
-
     if (settings.mode === "demo") {
+      item.id = "demo_" + Date.now();
+      item.key = item.id;
       item.url = previewUrl || URL.createObjectURL(file);
-      item.key = "vorschau/" + item.filename;
       for (let p = 25; p <= 100; p += 25) {
         if (item.aborted) break;
         await new Promise((r) => setTimeout(r, 70));
@@ -635,11 +656,7 @@ async function handleFilesSelected(fileList) {
     }
 
     try {
-      if (file.size > KV_CHUNK_THRESHOLD_BYTES) {
-        await uploadChunkedKV(file, item);
-      } else {
-        await uploadSingleKV(file, item);
-      }
+      await uploadFileToBridge(file, item);
       if (!item.aborted) {
         item.uploading = false;
         item.progress = 100;
@@ -648,7 +665,9 @@ async function handleFilesSelected(fileList) {
       }
     } catch (err) {
       if (item.aborted) continue;
-      toast("Übertragung fehlgeschlagen: " + file.name);
+      const errMsg = "Upload fehlgeschlagen (" + file.name + "): " + (err && err.message ? err.message : "Unbekannter Fehler");
+      showComposerError(errMsg);
+      toast(errMsg);
       if (item.previewUrl && item.previewUrl.startsWith("blob:")) {
         try { URL.revokeObjectURL(item.previewUrl); } catch {}
       }
@@ -659,15 +678,14 @@ async function handleFilesSelected(fileList) {
   }
 }
 
-function uploadSingleKV(file, item) {
+function uploadFileToBridge(file, item) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     item.xhr = xhr;
-    xhr.open("PUT", settings.workerUrl + "/api/uploads/single");
+    const form = new FormData();
+    form.append("file", file, file.name);
+    xhr.open("POST", settings.workerUrl + "/api/files");
     xhr.setRequestHeader("Authorization", "Bearer " + settings.token);
-    xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
-    xhr.setRequestHeader("X-File-Type", file.type || "application/octet-stream");
-    if (selectedTaskId) xhr.setRequestHeader("X-Task-Id", selectedTaskId);
     xhr.upload.onprogress = (e) => {
       if (item.aborted) return;
       if (e.lengthComputable) {
@@ -683,16 +701,27 @@ function uploadSingleKV(file, item) {
       }
       if (xhr.status >= 200 && xhr.status < 300) {
         const res = JSON.parse(xhr.responseText);
-        item.key = res.id || res.key;
-        item.url = res.url;
+        const f = res.file || res;
+        item.id = f.id || f.key || "";
+        item.key = item.id;
+        item.filename = f.filename || item.filename;
+        item.mime_type = f.mime_type || f.contentType || item.mime_type;
+        item.contentType = item.mime_type;
+        item.size = typeof f.size === "number" ? f.size : item.size;
+        item.url = "/api/files/" + item.id;
         resolve(res);
       } else {
-        reject(new Error("Fehler " + xhr.status));
+        let detail = "Fehler " + xhr.status;
+        try {
+          const parsed = JSON.parse(xhr.responseText);
+          if (parsed && parsed.error) detail = parsed.error;
+        } catch {}
+        reject(new Error(detail));
       }
     };
     xhr.onerror = () => { item.xhr = null; reject(new Error("Netzwerkfehler")); };
     xhr.onabort = () => { item.xhr = null; reject(new Error("Abgebrochen")); };
-    xhr.send(file);
+    xhr.send(form);
   });
 }
 
@@ -901,16 +930,94 @@ function renderMarkdownToHtml(md) {
 
 function renderAttachmentsHtml(attachments) {
   if (!Array.isArray(attachments) || !attachments.length) return "";
+  const fileIcon = "<svg class=\"att-file-icon\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\"/><polyline points=\"14 2 14 8 20 8\"/></svg>";
+  const dlIcon = "<svg class=\"att-dl-icon\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" y1=\"15\" x2=\"12\" y2=\"3\"/></svg>";
   const parts = attachments.map((att) => {
-    const url = mediaUrlWithToken(att);
-    const name = escapeHtml(att.filename || "Datei");
-    const size = att.size ? " (" + escapeHtml(formatBytes(att.size)) + ")" : "";
-    if (att.contentType && att.contentType.startsWith("image/") && url) {
-      return "<img class=\"att-image\" src=\"" + escapeHtml(url) + "\" alt=\"" + name + "\" data-lightbox=\"" + escapeHtml(url) + "\" />";
-    }
-    return "<a class=\"att-chip\" href=\"" + escapeHtml(url || "#") + "\" target=\"_blank\" rel=\"noopener noreferrer\"><span>" + name + size + "</span></a>";
+    const fileId = String(att.id || att.key || "").trim();
+    const rawName = String(att.filename || "Datei");
+    const name = escapeHtml(rawName);
+    const sizeLabel = att.size ? escapeHtml(formatBytes(att.size)) : "";
+    const mime = escapeHtml(att.mime_type || att.contentType || "");
+    const demoUrl = (settings.mode === "demo" && att.url && String(att.url).startsWith("blob:")) ? escapeHtml(att.url) : "";
+    return (
+      "<div class=\"att-file-wrap\">" +
+        "<button type=\"button\" class=\"att-file-card\" data-download-file-id=\"" + escapeHtml(fileId) + "\" data-download-filename=\"" + name + "\" data-download-mime=\"" + mime + "\" data-demo-url=\"" + demoUrl + "\" title=\"Datei herunterladen\">" +
+          fileIcon +
+          "<span class=\"att-file-meta\">" +
+            "<span class=\"att-file-name\">" + name + "</span>" +
+            (sizeLabel ? "<span class=\"att-file-size\">" + sizeLabel + "</span>" : "") +
+          "</span>" +
+          "<span class=\"att-file-action\">" + dlIcon + "<span class=\"att-file-status\">Download</span></span>" +
+        "</button>" +
+        "<div class=\"att-file-error hidden\" role=\"alert\"></div>" +
+      "</div>"
+    );
   });
   return "<div class=\"msg-attachments\">" + parts.join("") + "</div>";
+}
+
+async function triggerAuthenticatedFileDownload(btn) {
+  const fileId = btn.getAttribute("data-download-file-id") || "";
+  const filename = btn.getAttribute("data-download-filename") || "download";
+  const demoUrl = btn.getAttribute("data-demo-url") || "";
+  const statusEl = btn.querySelector(".att-file-status");
+  const errEl = btn.parentElement ? btn.parentElement.querySelector(".att-file-error") : null;
+  if (errEl) { errEl.textContent = ""; errEl.classList.add("hidden"); }
+
+  if (settings.mode === "demo" && demoUrl) {
+    const a = document.createElement("a");
+    a.href = demoUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return;
+  }
+  if (!fileId) {
+    if (errEl) { errEl.textContent = "Datei-ID fehlt."; errEl.classList.remove("hidden"); }
+    return;
+  }
+
+  btn.disabled = true;
+  btn.classList.add("is-loading");
+  if (statusEl) statusEl.textContent = "Lädt…";
+
+  try {
+    const res = await fetch(settings.workerUrl + "/api/files/" + encodeURIComponent(fileId), {
+      method: "GET",
+      headers: { Authorization: "Bearer " + settings.token }
+    });
+    if (res.status === 401) {
+      lockSession("Ungültiger Zugangsschlüssel.");
+      throw new Error("Nicht berechtigt (401).");
+    }
+    if (res.status === 404) {
+      throw new Error("Datei abgelaufen oder nicht mehr verfügbar (404).");
+    }
+    if (!res.ok) {
+      throw new Error("Download fehlgeschlagen (HTTP " + res.status + ").");
+    }
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(objUrl); } catch {} }, 1500);
+
+    if (statusEl) statusEl.textContent = "Gespeichert";
+    setTimeout(() => { if (statusEl) statusEl.textContent = "Download"; }, 2200);
+  } catch (err) {
+    const msg = (err && err.message) ? err.message : "Download fehlgeschlagen.";
+    if (errEl) { errEl.textContent = msg; errEl.classList.remove("hidden"); }
+    if (statusEl) statusEl.textContent = "Fehler";
+    toast(msg);
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove("is-loading");
+  }
 }
 
 function renderTopBar() {
@@ -1541,6 +1648,12 @@ function wireEvents() {
   });
 
   $("chat-stream").addEventListener("click", (ev) => {
+    const dlBtn = ev.target.closest("[data-download-file-id]");
+    if (dlBtn) {
+      ev.preventDefault();
+      triggerAuthenticatedFileDownload(dlBtn);
+      return;
+    }
     const img = ev.target.closest("[data-lightbox]");
     if (!img) return;
     $("lightbox-img").src = img.getAttribute("data-lightbox");
@@ -1581,13 +1694,11 @@ function wireEvents() {
     if (pendingAttachments.some((a) => a.uploading)) return;
     const text = input.value.trim();
     const readyAtts = pendingAttachments.map((a) => ({
-      id: a.key,
-      key: a.key,
+      id: a.id || a.key,
       filename: a.filename,
-      contentType: a.contentType,
+      mime_type: a.mime_type || a.contentType || "application/octet-stream",
       size: a.size,
-      url: a.url,
-      textSnippet: a.textSnippet
+      ...(settings.mode === "demo" && a.url ? { url: a.url } : {})
     }));
     if (!text && !readyAtts.length) return;
 
